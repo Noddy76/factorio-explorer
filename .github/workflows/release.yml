@@ -26,10 +26,6 @@ jobs:
             artifact_suffix: linux-x86_64
             ext: tar.gz
             bin_name: factorio-explorer
-          - os: macos-latest
-            artifact_suffix: macos-arm64
-            ext: tar.gz
-            bin_name: factorio-explorer
           - os: windows-latest
             artifact_suffix: windows-x86_64
             ext: zip
@@ -113,7 +109,7 @@ jobs:
 
       - name: Generate SHA256SUMS.txt
         working-directory: artifacts
-        run: sha256sum factorio-explorer-* > SHA256SUMS.txt
+        run: sha256sum factorio[-_]explorer-* > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

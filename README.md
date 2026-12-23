@@ -22,22 +22,26 @@ Works completely offline once built and hosts cleanly on **any static host** (Gi
 
 ## Installation
 
-### Option 1: Standalone Release Archive (no Python required)
+### Option 1: Standalone Release Archive (Linux & Windows, no Python required)
 
-Download the archive for your OS from the GitHub Releases page, extract it, and run the binary inside:
+Download the archive for your OS (`linux-x86_64.tar.gz` or `windows-x86_64.zip`) from the GitHub Releases page, extract it, and run the binary inside:
 
 ```bash
-# Linux / macOS
+# Linux
 ./factorio-explorer/factorio-explorer build MySave.zip -o ./site
 
 # Windows (PowerShell)
 .\factorio-explorer\factorio-explorer.exe build MySave.zip -o .\site
 ```
 
-### Option 2: Run with `uv` / `uvx` or Python 3.12+
+### Option 2: Run with `uv` / `uvx` or Python 3.12+ (macOS, Linux, Windows)
 
 ```bash
-# From source checkout
+# Run directly without cloning (requires uv)
+uvx --from git+https://github.com/Noddy76/factorio-explorer factorio-explorer locate
+uvx --from git+https://github.com/Noddy76/factorio-explorer factorio-explorer build MySave.zip -o ./site --serve
+
+# Or from a source checkout
 uv sync
 uv run factorio-explorer locate
 uv run factorio-explorer build MySave.zip -o ./site --serve
