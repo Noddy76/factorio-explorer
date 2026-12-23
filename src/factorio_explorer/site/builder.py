@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..extract.store import Store, read_store_meta
-from ..map.world_compiler import compile_world
+from ..map.world_compiler import classify_surface_metadata, compile_world, sort_surfaces_manifest
 from ..pedia.payload import PediaPayload, export_pedia_payloads
 from ..progress import ProgressReporter, resolve_progress
 from ..recipes.blueprint_sprites import BlueprintSpritesResult, bake_blueprint_sprites
@@ -134,11 +134,20 @@ def _assemble_map_surface(
     manifest["prototypes_url"] = join_url(norm_base, f"assets/immutable/map/{atlas_hash}/prototypes.{atlas_hash}.json")
     manifest["icons_base"] = join_url(norm_base, f"assets/immutable/icons/{mods_hash}/")
     manifest["world_base"] = join_url(norm_base, "assets/data/world/")
-    for surf in manifest.get("surfaces") or []:
+    raw_surfs = manifest.get("surfaces") or []
+    normalized_surfs = []
+    for surf in raw_surfs:
         sidx = surf.get("index")
         if sidx is not None:
             surf["overview_url"] = join_url(norm_base, f"assets/data/world/s{sidx}/overview.webp")
             surf["search_url"] = join_url(norm_base, f"assets/data/world/s{sidx}/search.json")
+        surf_cls = classify_surface_metadata(surf)
+        surf["surface_group"] = surf_cls["surface_group"]
+        surf["is_internal"] = surf_cls["is_internal"]
+        if surf_cls["zone_type"] is not None and "zone_type" not in surf:
+            surf["zone_type"] = surf_cls["zone_type"]
+        normalized_surfs.append(surf)
+    manifest["surfaces"] = sort_surfaces_manifest(normalized_surfs)
     (world_out_dir / "manifest.json").write_text(
         json.dumps(manifest, separators=(",", ":")), encoding="utf-8"
     )

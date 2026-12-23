@@ -24,7 +24,7 @@ from .save_header import (
 )
 
 EXPORTER_MOD_NAME = "factorio-explorer-exporter"
-EXPORTER_MOD_VERSION = "0.1.0"
+EXPORTER_MOD_VERSION = "0.2.0"
 
 
 @dataclass(frozen=True)

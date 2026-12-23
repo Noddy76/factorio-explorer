@@ -11,31 +11,73 @@
     "ground-borer",
   ]);
 
+  const BARREL_SUBGROUPS = new Set(["fill-barrel", "empty-barrel"]);
+
+  const K2_MATTER_SUBGROUPS = new Set([
+    "basic-matter-conversion",
+    "basic-matter-deconversion",
+    "kr-matter-conversion",
+    "kr-matter-deconversion",
+  ]);
+
+  const K2_MATTER_MEDIA = new Set([
+    "fluid:kr-matter",
+    "item:kr-matter-cube",
+  ]);
+
+  const SE_STREAM_SUBGROUPS = new Set([
+    "materialisation",
+    "advanced-particle-stream",
+  ]);
+
+  const SE_STREAM_MEDIA = new Set([
+    "fluid:se-particle-stream",
+    "fluid:se-antimatter-stream",
+  ]);
+
+  const MOD_ITEM_PREFIX_RE = /^(kr-|se-)/;
+
   // Core external boundary materials: utilities, waste streams, bulk minerals, fuels,
   // solvents, and cross-ore raw inputs/plates that should not pull in unrelated subfactories.
   const CORE_EXTERNAL_MATERIALS = new Set([
-    // Water, steam, gases, air
+    // Water, steam, gases, air, coolants & space utilities
     "water", "steam", "oxygen", "hydrogen", "nitrogen", "carbon-dioxide",
     "pressured-air", "flue-gas", "acidgas", "chlorine", "hydrogen-chloride",
     "coal-gas", "syngas", "refsyngas", "coke-oven-gas", "olefin",
-    // Waste / sludges / tailings
-    "tailings", "muddy-sludge", "dirty-water-light", "dirty-water-heavy",
+    "ammonia", "nitric-acid", "heavy-water", "methane-gas", "space-water",
+    "contaminated-space-water", "pyroflux",
+    "space-coolant", "space-coolant-hot", "space-coolant-warm",
+    "space-coolant-cold", "space-coolant-supercooled", "cryonite-slush",
+    // Waste / sludges / tailings / space data & reusable media
+    "tailings", "muddy-sludge", "dirty-water", "dirty-water-light", "dirty-water-heavy",
     "waste-water", "water-saline", "al-tailings", "ti-overflow-waste",
     "coal-slime-overflow", "thickened-coal-fines", "ash", "slag",
+    "scrap", "contaminated-scrap", "barrel",
+    "empty-data", "junk-data", "broken-data", "significant-data",
+    "data-storage-substrate", "data-storage-substrate-cleaned",
+    "bio-sludge", "contaminated-bio-sludge", "chemical-gel", "nutrient-gel",
+    "vitalic-reagent", "vitalic-acid", "fertilizer", "biomass",
+    "kr-basic-stabilizer", "kr-charged-basic-stabilizer",
+    "matter-stabilizer", "charged-matter-stabilizer",
+    "cryonite-ion-exchange-beads", "vulcanite-ion-exchange-beads",
     // Bulk minerals, earths & fuels
     "stone", "gravel", "sand", "pure-sand", "soil", "crushed-stone",
     "limestone", "lime", "borax", "salt", "soda-ash", "sand-casting",
+    "quartz", "silicon", "lithium", "lithium-chloride",
     "coal", "raw-coal", "coke", "coal-dust", "coal-slurry", "coarse",
     "rich-dust", "pyrite", "sulfur", "iron-oxide", "iron-stick",
     "filtration-media", "nichrome", "active-carbon",
+    "vulcanite-block", "cryonite-rod", "vitamelange-extract", "vitamelange-spice",
     // Petrochemicals, solvents, organics & bio-products
     "tar", "creosote", "crude-oil", "heavy-oil", "light-oil", "petroleum-gas",
-    "aromatics", "kerosene", "diesel", "methanol", "glycerol", "oleochemicals",
+    "aromatics", "kerosene", "diesel", "methanol", "biomethanol", "glycerol", "oleochemicals",
     "sulfuric-acid", "boric-acid", "sodium-hydroxide", "sodium-chlorate",
     "acid-solvent", "organic-solvent", "industrial-solvent", "grease",
     "lubricant", "mibc", "armac-12", "alamac", "starch", "z3-reagent",
     "organics", "log", "wood", "ralesia", "ralesia-seeds", "fawogae",
     "mukmoux-fat", "biofilm",
+    // Universal transmutation media
+    "matter", "particle-stream", "plasma-stream",
     // Cross-ore raw ores & plates/metals
     "iron-ore", "copper-ore", "ore-aluminium", "ore-chromium", "ore-lead",
     "ore-nickel", "ore-tin", "ore-quartz", "nexelit-ore", "ore-titanium",
@@ -44,6 +86,8 @@
     "lead-plate", "nickel-plate", "tin-plate", "glass", "nexelit-plate",
     "titanium-plate", "zinc-plate", "silver-plate", "steel-plate",
     "copper-cable",
+    "rare-metals", "imersite-powder", "imersite-crystal",
+    "beryllium-plate", "holmium-plate", "iridium-plate", "naquium-plate",
   ]);
 
   // Materials inside CORE_EXTERNAL_MATERIALS that are legitimate processing intermediates
@@ -51,14 +95,18 @@
   // stone -> gravel -> sand -> glass, iron-ore -> iron-plate -> electronic-circuit).
   const BRIDGEABLE_MATERIALS = new Set([
     "stone", "gravel", "sand", "pure-sand", "crushed-stone", "limestone", "lime", "soil",
+    "quartz", "silicon", "lithium", "lithium-chloride",
     "coal", "raw-coal", "coke", "coal-dust", "coal-slurry", "coarse", "rich-dust",
     "tar", "creosote", "coal-gas", "syngas", "refsyngas", "coke-oven-gas", "olefin",
-    "aromatics", "heavy-oil", "light-oil", "petroleum-gas", "methanol", "kerosene",
-    "diesel", "sulfur", "pyrite",
+    "aromatics", "heavy-oil", "light-oil", "petroleum-gas", "methanol", "biomethanol", "kerosene",
+    "diesel", "sulfur", "pyrite", "methane-gas", "pyroflux",
     "iron-plate", "copper-plate", "aluminium-plate", "chromium", "lead-plate",
     "nickel-plate", "tin-plate", "glass", "nexelit-plate", "titanium-plate",
     "zinc-plate", "silver-plate", "steel-plate", "copper-cable", "iron-stick",
     "iron-oxide", "wood", "log", "uranium-238", "uranium-235",
+    "rare-metals", "imersite-powder", "imersite-crystal",
+    "beryllium-plate", "holmium-plate", "iridium-plate", "naquium-plate",
+    "vulcanite-block", "cryonite-rod", "vitamelange-extract", "vitamelange-spice",
   ]);
 
   // Bulk waste/mineral byproducts that should only be promoted when NO direct chain exists
@@ -66,7 +114,115 @@
   // are instead controlled by Byproduct Export / Void / Use).
   const MINERAL_BYPRODUCT_NAMES = new Set([
     "stone", "gravel", "sand", "pure-sand", "crushed-stone", "ash", "slag", "tailings",
+    "dirty-water",
   ]);
+
+  function stripModItemPrefix(name) {
+    return name ? name.replace(MOD_ITEM_PREFIX_RE, "") : "";
+  }
+
+  function isCoreExternalName(name) {
+    return CORE_EXTERNAL_MATERIALS.has(name) || CORE_EXTERNAL_MATERIALS.has(stripModItemPrefix(name));
+  }
+
+  function isBridgeableName(name, extraBridgeables) {
+    if (extraBridgeables && extraBridgeables.has(name)) return true;
+    return BRIDGEABLE_MATERIALS.has(name) || BRIDGEABLE_MATERIALS.has(stripModItemPrefix(name));
+  }
+
+  function isMineralByproductName(name) {
+    return MINERAL_BYPRODUCT_NAMES.has(name) || MINERAL_BYPRODUCT_NAMES.has(stripModItemPrefix(name));
+  }
+
+  function isBarrelItemKey(key) {
+    return Boolean(key && key.startsWith("item:") && key.endsWith("-barrel"));
+  }
+
+  function isDeliveryPackageKey(key) {
+    return Boolean(
+      key &&
+      (key.startsWith("item:se-delivery-cannon-package-") || key === "item:se-delivery-cannon-capsule")
+    );
+  }
+
+  function isBarrelRecipe(r) {
+    if (r.sg && BARREL_SUBGROUPS.has(r.sg)) return true;
+    if (r.sg == null) {
+      if (r.n.endsWith("-barrel") && (r.n.startsWith("empty-") || r.n.startsWith("fill-"))) return true;
+      if (
+        r.n.endsWith("-barrel") &&
+        r.out.length === 1 &&
+        r.out[0][1].endsWith("-barrel") &&
+        r.in.some((ing) => ing[0] === "item" && ing[1] === "barrel")
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isRecyclingRecipe(r) {
+    if (r.sg === "recycling" || r.pc === "recycling") return true;
+    if (r.sg == null) {
+      if (r.pc === "hard-recycling" && !r.n.startsWith("landfill-")) return true;
+      if (r.pc === "kr-crushing" && r.n.startsWith("kr-crush-")) return true;
+    }
+    return false;
+  }
+
+  function isLandfillDisposalRecipe(r) {
+    return r.pc === "hard-recycling" && (r.sg === "landfill" || r.n.startsWith("landfill-"));
+  }
+
+  function isK2MatterRecipe(r) {
+    if (r.sg && K2_MATTER_SUBGROUPS.has(r.sg)) return true;
+    if (r.sg == null && /^(kr-|se-kr-).*(-to-matter|matter-to-)/.test(r.n)) return true;
+    return false;
+  }
+
+  function isSEStreamTransmutationRecipe(r) {
+    if (r.sg && SE_STREAM_SUBGROUPS.has(r.sg)) return true;
+    if (r.sg == null && /^se-(kr-)?matter-fusion-/.test(r.n)) return true;
+    return false;
+  }
+
+  /**
+   * Context-aware recipe filter excluding barreling, delivery-cannon packaging, salvage/recycling
+   * loops, landfill-from-ore disposal, and universal matter/particle transmutation unless the
+   * user explicitly selects a relevant input or target item.
+   */
+  function isRecipeExcludedForContext(r, ctx) {
+    if (!r || r.h || r.v || EXCLUDED_CATEGORIES.has(r.pc)) return true;
+    const inputKey = ctx && ctx.inputKey ? ctx.inputKey : null;
+    const targetKey = ctx && ctx.targetKey ? ctx.targetKey : null;
+
+    if (isBarrelRecipe(r)) {
+      if (!isBarrelItemKey(inputKey) && !isBarrelItemKey(targetKey)) return true;
+    }
+    if (r.pc === "delivery-cannon") {
+      if (!isDeliveryPackageKey(inputKey) && !isDeliveryPackageKey(targetKey)) return true;
+    }
+    if (isRecyclingRecipe(r)) {
+      const explicitRecycleInput = Boolean(inputKey && r.ingKeys.includes(inputKey));
+      if (!explicitRecycleInput) return true;
+    }
+    if (isLandfillDisposalRecipe(r)) {
+      if (targetKey !== "item:landfill") return true;
+    }
+    if (isK2MatterRecipe(r)) {
+      const explicitMatter =
+        (inputKey && K2_MATTER_MEDIA.has(inputKey)) ||
+        (targetKey && K2_MATTER_MEDIA.has(targetKey));
+      if (!explicitMatter) return true;
+    }
+    if (isSEStreamTransmutationRecipe(r)) {
+      const explicitStream =
+        (inputKey && SE_STREAM_MEDIA.has(inputKey)) ||
+        (targetKey && SE_STREAM_MEDIA.has(targetKey));
+      if (!explicitStream) return true;
+    }
+    return false;
+  }
 
   const SCIENCE_PACK_ORDER = [
     "automation-science-pack",
@@ -101,8 +257,10 @@
     "item:automation-science-pack",
     "item:logistic-science-pack",
     "item:py-science-pack-1",
+    "item:kr-basic-tech-card",
     "item:military-science-pack",
     "item:chemical-science-pack",
+    "item:se-rocket-science-pack",
     "item:py-science-pack-2",
     "item:production-science-pack",
     "item:utility-science-pack",
@@ -114,11 +272,18 @@
     "item:copper-plate",
     "item:steel-plate",
     "item:glass",
+    "item:kr-glass",
     "item:flask",
     "item:aluminium-plate",
     "item:tin-plate",
     "item:lead-plate",
     "item:coke",
+    "item:kr-coke",
+    "item:kr-silicon",
+    "item:kr-rare-metals",
+    "item:se-vulcanite-block",
+    "item:se-cryonite-rod",
+    "item:se-beryllium-plate",
     "item:wood",
     "item:iron-gear-wheel",
     "item:copper-cable",
@@ -131,10 +296,12 @@
   ];
 
   const HIGH_MODEL_STATUS = {
+    0: "Unknown / Solver Error",
     7: "Optimal",
     8: "Infeasible",
     9: "Unbounded or Infeasible",
     10: "Unbounded",
+    15: "Unknown",
   };
 
   function itemKey(kind, name) {
@@ -197,10 +364,27 @@
     const voidRecipesByItem = new Map();
     const allRecipesList = [];
     for (const [name, r] of Object.entries(proto.recipes || {})) {
+      const ingAmts = new Map();
+      for (const ing of r.in || []) {
+        const k = itemKey(ing[0], ing[1]);
+        ingAmts.set(k, (ingAmts.get(k) || 0) + ing[2]);
+      }
+      const prodAmts = new Map();
+      for (const p of r.out || []) {
+        const k = itemKey(p[0], p[1]);
+        prodAmts.set(k, (prodAmts.get(k) || 0) + p[2]);
+      }
+      const ingKeys = [...ingAmts.keys()];
+      const prodKeys = [...prodAmts.keys()];
+      // Net-consumed / net-produced keys exclude catalytic self-returns (out <= in) from graph traversal
+      const netIngKeys = ingKeys.filter((k) => (ingAmts.get(k) || 0) > (prodAmts.get(k) || 0) + 1e-12);
+      const netProdKeys = prodKeys.filter((k) => (prodAmts.get(k) || 0) > (ingAmts.get(k) || 0) + 1e-12);
       const rec = {
         ...r,
-        ingKeys: (r.in || []).map((ing) => itemKey(ing[0], ing[1])),
-        prodKeys: (r.out || []).map((p) => itemKey(p[0], p[1])),
+        ingKeys,
+        prodKeys,
+        netIngKeys,
+        netProdKeys,
       };
       recipes.set(name, rec);
       allRecipesList.push(rec);
@@ -216,6 +400,60 @@
     for (const [name, t] of Object.entries(proto.technologies || {})) {
       technologies.set(name, t);
     }
+
+    // Derive dynamic science-pack progression order from the tech tree (vanilla/Py/SE/K2/Space Age)
+    const techDepthMemo = new Map();
+    const techVisiting = new Set();
+    function computeTechDepth(tname) {
+      if (techDepthMemo.has(tname)) return techDepthMemo.get(tname);
+      if (techVisiting.has(tname)) return 0;
+      const t = technologies.get(tname);
+      if (!t || !t.pre || !t.pre.length) {
+        techDepthMemo.set(tname, 0);
+        return 0;
+      }
+      techVisiting.add(tname);
+      let maxD = 0;
+      for (const p of t.pre) {
+        const d = computeTechDepth(p) + 1;
+        if (d > maxD) maxD = d;
+      }
+      techVisiting.delete(tname);
+      techDepthMemo.set(tname, maxD);
+      return maxD;
+    }
+
+    const packStats = new Map();
+    for (const [tname, t] of technologies) {
+      if (!t || t.tr || !t.ing || !t.ing.length) continue;
+      const depth = computeTechDepth(tname);
+      const packCount = t.ing.length;
+      for (const [pack] of t.ing) {
+        let st = packStats.get(pack);
+        if (!st) {
+          st = { minDepth: depth, minPacks: packCount, count: 0 };
+          packStats.set(pack, st);
+        } else {
+          if (depth < st.minDepth) st.minDepth = depth;
+          if (packCount < st.minPacks) st.minPacks = packCount;
+        }
+        st.count += 1;
+      }
+    }
+
+    const sciencePackOrder = [...packStats.keys()].sort((a, b) => {
+      const va = SCIENCE_PACK_ORDER.indexOf(a);
+      const vb = SCIENCE_PACK_ORDER.indexOf(b);
+      if (va >= 0 && vb >= 0) return va - vb;
+      const sa = packStats.get(a);
+      const sb = packStats.get(b);
+      if (sa.minDepth !== sb.minDepth) return sa.minDepth - sb.minDepth;
+      if (sa.minPacks !== sb.minPacks) return sa.minPacks - sb.minPacks;
+      if (va >= 0) return -1;
+      if (vb >= 0) return 1;
+      return a.localeCompare(b);
+    });
+    const sciencePackRank = new Map(sciencePackOrder.map((p, idx) => [p, idx]));
 
     const saveResearched = new Set(saveState.researched_techs || []);
     const saveEnabledRecipes = new Set(saveState.enabled_recipes || []);
@@ -239,6 +477,8 @@
       allRecipesList,
       voidRecipesByItem,
       technologies,
+      sciencePackOrder,
+      sciencePackRank,
       saveResearched,
       saveEnabledRecipes,
       saveProdBonuses,
@@ -248,14 +488,26 @@
     };
   }
 
-  function techSciencePackRank(tech) {
+  function techSciencePackRank(db, tech) {
     if (!tech || !tech.ing || !tech.ing.length) return 0;
+    const rankMap = db && db.sciencePackRank;
     let best = 0;
     for (const [pack] of tech.ing) {
-      const idx = SCIENCE_PACK_ORDER.indexOf(pack);
+      const idx = rankMap && rankMap.has(pack) ? rankMap.get(pack) : SCIENCE_PACK_ORDER.indexOf(pack);
       if (idx > best) best = idx;
     }
     return best;
+  }
+
+  function sciencePackShortLabel(db, packName) {
+    if (SCIENCE_PACK_SHORT[packName]) return SCIENCE_PACK_SHORT[packName];
+    const it = db && db.items ? db.items.get(`item:${packName}`) : null;
+    const raw = (it && it.l) || packName.replace(/^(kr-|se-|py-)/, "").replace(/-/g, " ");
+    const cleaned = raw
+      .replace(/\s+science\s+pack\b/i, "")
+      .replace(/\s+tech\s+card\b/i, "")
+      .trim();
+    return cleaned || raw;
   }
 
   function collectTechPrereqClosure(db, targetTechs, alreadyUnlocked) {
@@ -353,16 +605,19 @@
       }
       label = spec.label || `Stage ${spec.stage}`;
     } else if (spec.kind === "tier" && spec.maxPack) {
-      const maxRank = SCIENCE_PACK_ORDER.indexOf(spec.maxPack);
+      const maxRank =
+        db.sciencePackRank && db.sciencePackRank.has(spec.maxPack)
+          ? db.sciencePackRank.get(spec.maxPack)
+          : SCIENCE_PACK_ORDER.indexOf(spec.maxPack);
       if (maxRank >= 0) {
         for (const [tname, t] of db.technologies) {
           if (unlockedTechs.has(tname)) continue;
-          if (!t.tr && techSciencePackRank(t) <= maxRank) {
+          if (!t.tr && techSciencePackRank(db, t) <= maxRank) {
             targetUnlockTechs.push(tname);
           }
         }
       }
-      label = spec.label || `+${SCIENCE_PACK_SHORT[spec.maxPack] || spec.maxPack} Sci`;
+      label = spec.label || `+${sciencePackShortLabel(db, spec.maxPack)} Sci`;
     }
 
     const needed = collectTechPrereqClosure(db, targetUnlockTechs, unlockedTechs);
@@ -417,16 +672,16 @@
     };
   }
 
-  function buildConsumerIndex(db, techCtx, excludedRecipes) {
+  function buildConsumerIndex(db, techCtx, excludedRecipes, filterCtx) {
     const consumers = new Map();
     const enabledPool = new Map();
     for (const rname of techCtx.enabledRecipes) {
       if (excludedRecipes && excludedRecipes.has(rname)) continue;
       const r = db.recipes.get(rname);
-      if (!r || r.h || r.v || EXCLUDED_CATEGORIES.has(r.pc)) continue;
+      if (isRecipeExcludedForContext(r, filterCtx)) continue;
       if (!r.out.length) continue;
       enabledPool.set(rname, r);
-      for (const ik of r.ingKeys) {
+      for (const ik of r.netIngKeys) {
         let arr = consumers.get(ik);
         if (!arr) {
           arr = [];
@@ -438,25 +693,38 @@
     return { consumers, enabledPool };
   }
 
-  function buildProducerIndex(db, techCtx, excludedRecipes) {
+  function buildProducerIndex(db, techCtx, excludedRecipes, filterCtx) {
     const producers = new Map();
+    const fallbackProducers = new Map();
     const enabledPool = new Map();
     for (const rname of techCtx.enabledRecipes) {
       if (excludedRecipes && excludedRecipes.has(rname)) continue;
       const r = db.recipes.get(rname);
       if (!r || r.h || r.v || EXCLUDED_CATEGORIES.has(r.pc)) continue;
       if (!r.out.length) continue;
-      enabledPool.set(rname, r);
-      for (const pk of r.prodKeys) {
-        let arr = producers.get(pk);
-        if (!arr) {
-          arr = [];
-          producers.set(pk, arr);
+      const excludedByCtx = isRecipeExcludedForContext(r, filterCtx);
+      if (!excludedByCtx) {
+        enabledPool.set(rname, r);
+        for (const pk of r.prodKeys) {
+          let arr = producers.get(pk);
+          if (!arr) {
+            arr = [];
+            producers.set(pk, arr);
+          }
+          arr.push(r);
         }
-        arr.push(r);
+      } else {
+        for (const pk of r.prodKeys) {
+          let arr = fallbackProducers.get(pk);
+          if (!arr) {
+            arr = [];
+            fallbackProducers.set(pk, arr);
+          }
+          arr.push(r);
+        }
       }
     }
-    return { producers, enabledPool };
+    return { producers, fallbackProducers, enabledPool };
   }
 
   /**
@@ -464,31 +732,37 @@
    * prefer sole-product, main_product-matching, or co-product (!mpr) recipes; fall back to
    * all unlocked net producers only if no primary/co-product recipe exists.
    */
-  function findTargetProducersForItem(producersMap, key) {
-    const raw = producersMap.get(key);
-    if (!raw || !raw.length) return [];
+  function findTargetProducersForItem(producersMap, key, fallbackProducersMap) {
+    const selectFrom = (map) => {
+      const raw = map ? map.get(key) : null;
+      if (!raw || !raw.length) return [];
 
-    const eligible = [];
-    for (const r of raw) {
-      let inAmt = 0;
-      for (const ing of r.in) {
-        if (itemKey(ing[0], ing[1]) === key) inAmt += ing[2];
+      const eligible = [];
+      for (const r of raw) {
+        let inAmt = 0;
+        for (const ing of r.in) {
+          if (itemKey(ing[0], ing[1]) === key) inAmt += ing[2];
+        }
+        let outAmt = 0;
+        for (const prod of r.out) {
+          if (itemKey(prod[0], prod[1]) === key) outAmt += prod[2];
+        }
+        if (outAmt > inAmt + 1e-12) {
+          eligible.push(r);
+        }
       }
-      let outAmt = 0;
-      for (const prod of r.out) {
-        if (itemKey(prod[0], prod[1]) === key) outAmt += prod[2];
-      }
-      if (outAmt > inAmt + 1e-12) {
-        eligible.push(r);
-      }
-    }
-    if (!eligible.length) return [];
+      if (!eligible.length) return [];
 
-    const iName = itemNameOf(key);
-    const primary = eligible.filter(
-      (r) => r.out.length === 1 || (r.mpr && r.mpr === iName) || !r.mpr
-    );
-    return primary.length ? primary : eligible;
+      const iName = itemNameOf(key);
+      const primary = eligible.filter(
+        (r) => r.out.length === 1 || (r.mpr && r.mpr === iName) || !r.mpr
+      );
+      return primary.length ? primary : eligible;
+    };
+
+    const normal = selectFrom(producersMap);
+    if (normal.length || !fallbackProducersMap) return normal;
+    return selectFrom(fallbackProducersMap);
   }
 
   /**
@@ -496,12 +770,13 @@
    * plus curated quick-pick target suggestions (science packs, circuits, plates, intermediates).
    */
   function computeCraftableTargets(db, techCtx, excludedRecipes) {
-    const { producers } = buildProducerIndex(db, techCtx, excludedRecipes);
+    const { producers, fallbackProducers } = buildProducerIndex(db, techCtx, excludedRecipes, null);
+    const allKeys = new Set([...producers.keys(), ...fallbackProducers.keys()]);
     const craftable = [];
-    for (const key of producers.keys()) {
+    for (const key of allKeys) {
       const it = db.items.get(key);
       if (!it || it.h) continue;
-      if (findTargetProducersForItem(producers, key).length > 0) {
+      if (findTargetProducersForItem(producers, key, fallbackProducers).length > 0) {
         craftable.push(key);
       }
     }
@@ -518,7 +793,12 @@
       if (suggested.length >= 16) break;
     }
     if (suggested.length < 16) {
-      const fallbackPatterns = [/-science-pack$/, /-circuit$/, /-plate$/, /-(gear-wheel|cable|brick|glass|coke)$/];
+      const fallbackPatterns = [
+        /(-science-pack|-tech-card)$/,
+        /-circuit$/,
+        /(-plate|-ingot)$/,
+        /(-block|-rod|-gear-wheel|-cable|-brick|glass|coke)$/,
+      ];
       const extras = craftable
         .filter((k) => !seen.has(k))
         .map((k) => {
@@ -541,7 +821,7 @@
   function targetImportWeight(db, key) {
     const it = db.items.get(key);
     if (!it || it.k === "item") return 1.0;
-    if (ABUNDANT_UTILITY_FLUIDS.has(it.n)) return 0.002;
+    if (ABUNDANT_UTILITY_FLUIDS.has(it.n) || ABUNDANT_UTILITY_FLUIDS.has(stripModItemPrefix(it.n))) return 0.002;
     return 0.02;
   }
 
@@ -550,13 +830,13 @@
    * Expands recipes for targetKey, any extraSeeds (e.g. extracted intermediates),
    * and any reachable item in localCraftSet.
    */
-  function discoverTargetCandidates(producers, targetKey, localCraftSet, extraSeeds) {
+  function discoverTargetCandidates(producers, targetKey, localCraftSet, extraSeeds, fallbackProducers) {
     const candidatesMap = new Map();
     const visitedLocal = new Set([targetKey]);
     const queue = [targetKey];
     if (extraSeeds) {
       for (const sk of extraSeeds) {
-        if (sk && !visitedLocal.has(sk) && findTargetProducersForItem(producers, sk).length > 0) {
+        if (sk && !visitedLocal.has(sk) && findTargetProducersForItem(producers, sk, fallbackProducers).length > 0) {
           visitedLocal.add(sk);
           queue.push(sk);
         }
@@ -566,12 +846,12 @@
 
     while (head < queue.length) {
       const k = queue[head++];
-      const prods = findTargetProducersForItem(producers, k);
+      const prods = findTargetProducersForItem(producers, k, fallbackProducers);
       for (const r of prods) {
         candidatesMap.set(r.n, r);
         for (const ik of r.ingKeys) {
           if (localCraftSet.has(ik) && !visitedLocal.has(ik)) {
-            if (findTargetProducersForItem(producers, ik).length > 0) {
+            if (findTargetProducersForItem(producers, ik, fallbackProducers).length > 0) {
               visitedLocal.add(ik);
               queue.push(ik);
             }
@@ -584,24 +864,74 @@
   }
 
   /**
+   * Collect raw resource names directly produced by 1-hop consumers of inputKey
+   * (e.g., SE core fragments emitting iron-ore / se-vulcanite / se-core-fragment-omni),
+   * so Input-first bridging & reachability can traverse them without unlocking cross-ore leaks.
+   */
+  function collectDirectRawBridgeables(db, consumers, inputKey) {
+    const rawNames = new Set((db.proto.raw_resources || []).map(itemNameOf));
+    const direct = new Set();
+    const inputName = itemNameOf(inputKey);
+    for (const r of consumers.get(inputKey) || []) {
+      for (const pk of r.prodKeys) {
+        const pn = itemNameOf(pk);
+        if (pn !== inputName && rawNames.has(pn)) {
+          direct.add(pn);
+        }
+      }
+    }
+    // If a specialized core fragment emits se-core-fragment-omni, also allow bridging omni outputs
+    if (direct.has("se-core-fragment-omni")) {
+      for (const r of consumers.get("item:se-core-fragment-omni") || []) {
+        for (const pk of r.prodKeys) {
+          const pn = itemNameOf(pk);
+          if (pn !== inputName && rawNames.has(pn)) {
+            direct.add(pn);
+          }
+        }
+      }
+    }
+    return direct;
+  }
+
+  function buildInputBlockedNames(db, inputKey, targetKey, userExternalNames, userLocalNames) {
+    const blockedNames = new Set();
+    for (const name of CORE_EXTERNAL_MATERIALS) blockedNames.add(name);
+    for (const rk of db.proto.raw_resources || []) blockedNames.add(itemNameOf(rk));
+    // Also populate exact modded item names in db whose stripped name is a core external material
+    for (const it of db.items.values()) {
+      if (isCoreExternalName(it.n)) {
+        blockedNames.add(it.n);
+      }
+    }
+    if (userExternalNames) {
+      for (const n of userExternalNames) blockedNames.add(n);
+    }
+    if (userLocalNames) {
+      for (const n of userLocalNames) blockedNames.delete(n);
+    }
+    if (inputKey) blockedNames.delete(itemNameOf(inputKey));
+    if (targetKey) blockedNames.delete(itemNameOf(targetKey));
+    return blockedNames;
+  }
+
+  /**
    * Compute all target item/fluid keys reachable from inputKey under techCtx,
    * traversing non-utility items and bridgeable intermediates (never hard utilities).
    */
   function computeReachableTargets(db, techCtx, inputKey, excludedRecipes) {
     if (!db.items.has(inputKey)) return [];
-    const { consumers } = buildConsumerIndex(db, techCtx, excludedRecipes);
+    const { consumers } = buildConsumerIndex(db, techCtx, excludedRecipes, { inputKey });
 
-    const hardBlocked = new Set();
-    for (const name of CORE_EXTERNAL_MATERIALS) {
-      if (!BRIDGEABLE_MATERIALS.has(name)) hardBlocked.add(name);
-    }
-    hardBlocked.delete(itemNameOf(inputKey));
+    const inputName = itemNameOf(inputKey);
+    const directRawBridgeables = collectDirectRawBridgeables(db, consumers, inputKey);
 
-    // Also block other raw ores from bleeding across chains during reachability browsing
+    // Block other raw ores from bleeding across chains during reachability browsing
     const rawSet = new Set((db.proto.raw_resources || []).map(itemNameOf));
-    rawSet.delete(itemNameOf(inputKey));
+    rawSet.delete(inputName);
     rawSet.delete("coal");
     rawSet.delete("stone");
+    for (const rn of directRawBridgeables) rawSet.delete(rn);
 
     const visited = new Set([inputKey]);
     const reachable = new Set();
@@ -613,12 +943,16 @@
       const list = consumers.get(curr);
       if (!list) continue;
       for (const r of list) {
-        for (const pk of r.prodKeys) {
+        for (const pk of r.netProdKeys) {
           if (pk === inputKey) continue;
           reachable.add(pk);
           if (visited.has(pk)) continue;
           const pName = itemNameOf(pk);
-          if (!hardBlocked.has(pName) && !rawSet.has(pName)) {
+          const isHardBlocked =
+            pName !== inputName &&
+            isCoreExternalName(pName) &&
+            !isBridgeableName(pName, directRawBridgeables);
+          if (!isHardBlocked && !rawSet.has(pName)) {
             visited.add(pk);
             queue.push(pk);
           }
@@ -650,7 +984,7 @@
       if (!list) continue;
       for (const r of list) {
         fwdRecipes.add(r.n);
-        for (const pk of r.prodKeys) {
+        for (const pk of r.netProdKeys) {
           if (fwdItems.has(pk)) continue;
           const isExtraSeed = Boolean(extraBackwardSeeds && extraBackwardSeeds.has(pk));
           if (pk === targetKey || isExtraSeed || !blockedNames.has(itemNameOf(pk))) {
@@ -666,7 +1000,7 @@
         const r = enabledPool.get(rn);
         if (r) {
           fwdRecipes.add(rn);
-          for (const pk of r.prodKeys) fwdItems.add(pk);
+          for (const pk of r.netProdKeys) fwdItems.add(pk);
         }
       }
     }
@@ -675,7 +1009,7 @@
     const producersInFwd = new Map();
     for (const rn of fwdRecipes) {
       const r = enabledPool.get(rn);
-      for (const pk of r.prodKeys) {
+      for (const pk of r.netProdKeys) {
         let arr = producersInFwd.get(pk);
         if (!arr) {
           arr = [];
@@ -705,7 +1039,7 @@
       for (const r of plist) {
         if (bwdRecipes.has(r.n)) continue;
         bwdRecipes.add(r.n);
-        for (const ik of r.ingKeys) {
+        for (const ik of r.netIngKeys) {
           if (fwdItems.has(ik) && !bwdItems.has(ik)) {
             bwdItems.add(ik);
             bq.push(ik);
@@ -733,15 +1067,15 @@
   }
 
   /**
-   * 0-1 BFS to find minimal bridge items (from BRIDGEABLE_MATERIALS) connecting inputKey -> targetKey
-   * when the direct blocked pass found no path (e.g. stone -> sand, stone -> glass, iron-ore -> electronic-circuit).
+   * 0-1 BFS to find minimal bridge items (from BRIDGEABLE_MATERIALS or direct raw bridges)
+   * connecting inputKey -> targetKey when the direct blocked pass found no path
+   * (e.g. stone -> sand, stone -> glass, iron-ore -> electronic-circuit, core-fragment -> iron-plate).
    */
-  function findShortestBridgeMaterials(consumers, inputKey, targetKey, blockedNames, userExternalNames) {
+  function findShortestBridgeMaterials(consumers, inputKey, targetKey, blockedNames, userExternalNames, extraBridgeables) {
     // 0-1 BFS where entering a non-blocked item costs 0, entering a bridgeable blocked item costs 1.
     const dist = new Map([[inputKey, 0]]);
     const parents = new Map(); // key -> Set<parentKey>
     const deque = [inputKey];
-    const targetName = itemNameOf(targetKey);
     const inputName = itemNameOf(inputKey);
 
     while (deque.length > 0) {
@@ -753,12 +1087,12 @@
       const list = consumers.get(u);
       if (!list) continue;
       for (const r of list) {
-        for (const v of r.prodKeys) {
+        for (const v of r.netProdKeys) {
           if (v === u || v === inputKey) continue;
           const vName = itemNameOf(v);
           let stepCost = 0;
           if (v !== targetKey && vName !== inputName && blockedNames.has(vName)) {
-            if (!BRIDGEABLE_MATERIALS.has(vName) || userExternalNames.has(vName)) {
+            if (!isBridgeableName(vName, extraBridgeables) || userExternalNames.has(vName)) {
               continue;
             }
             stepCost = 1;
@@ -787,7 +1121,12 @@
     while (stack.length > 0) {
       const curr = stack.pop();
       const cName = itemNameOf(curr);
-      if (curr !== inputKey && curr !== targetKey && blockedNames.has(cName) && BRIDGEABLE_MATERIALS.has(cName)) {
+      if (
+        curr !== inputKey &&
+        curr !== targetKey &&
+        blockedNames.has(cName) &&
+        isBridgeableName(cName, extraBridgeables)
+      ) {
         promoted.add(cName);
       }
       const pset = parents.get(curr);
@@ -803,10 +1142,29 @@
   }
 
   /**
-   * Check for 1-bridge-material upgrades (e.g. raw-coal -> [coal] -> coke) where a single
-   * non-mineral bridgeable material is directly produced from inputKey and directly feeds targetKey.
+   * Check for 1-bridge-material upgrades (e.g. raw-coal -> [coal] -> coke,
+   * raw-coal -> [tar] -> [coal-gas] -> combustion-mixture1,
+   * se-core-fragment-iron-ore -> [se-core-fragment-omni] -> iron-ore) where a
+   * non-mineral bridgeable material is directly produced from inputKey and feeds targetKey.
+   * forbiddenKeys prevents bouncing back through inputKey or turning an existing direct
+   * chain's required external co-reagents into no-import chain intermediates.
    */
-  function findDirectUpgradeBridges(consumers, inputKey, targetKey, blockedNames, userExternalNames) {
+  function findDirectUpgradeBridges(
+    db,
+    consumers,
+    inputKey,
+    targetKey,
+    blockedNames,
+    userExternalNames,
+    extraBridgeables,
+    forbiddenKeys,
+    existingPromotedNames
+  ) {
+    const blockedReturn = new Set([inputKey]);
+    if (forbiddenKeys) {
+      for (const k of forbiddenKeys) blockedReturn.add(k);
+    }
+
     // 1. Forward from inputKey through non-blocked items, recording hit bridgeable items
     const fwdSeen = new Set([inputKey]);
     const hitBridges = new Set();
@@ -816,18 +1174,19 @@
       const curr = q[head++];
       if (curr === targetKey) continue;
       for (const r of consumers.get(curr) || []) {
-        for (const pk of r.prodKeys) {
+        for (const pk of r.netProdKeys) {
           if (pk === inputKey || pk === targetKey) continue;
           const pName = itemNameOf(pk);
           if (blockedNames.has(pName)) {
             if (
-              BRIDGEABLE_MATERIALS.has(pName) &&
-              !MINERAL_BYPRODUCT_NAMES.has(pName) &&
+              !blockedReturn.has(pk) &&
+              isBridgeableName(pName, extraBridgeables) &&
+              !isMineralByproductName(pName) &&
               !userExternalNames.has(pName)
             ) {
               hitBridges.add(pk);
             }
-          } else if (!fwdSeen.has(pk)) {
+          } else if (!fwdSeen.has(pk) && !blockedReturn.has(pk)) {
             fwdSeen.add(pk);
             q.push(pk);
           }
@@ -835,31 +1194,55 @@
       }
     }
 
-    // 2. For each candidate bridge b, test if targetKey is reachable from b via non-blocked steps
-    const promoted = new Set();
-    for (const bk of hitBridges) {
-      const seen = new Set([bk]);
-      const bq = [bk];
+    const canReachTarget = (startKey, allowedBridges) => {
+      if (blockedReturn.has(startKey)) return false;
+      const seen = new Set(blockedReturn);
+      seen.add(startKey);
+      const bq = [startKey];
       let bh = 0;
-      let reachesTarget = false;
-      while (bh < bq.length && !reachesTarget) {
+      while (bh < bq.length) {
         const curr = bq[bh++];
         for (const r of consumers.get(curr) || []) {
-          for (const pk of r.prodKeys) {
-            if (pk === targetKey) {
-              reachesTarget = true;
-              break;
-            }
-            if (!seen.has(pk) && !blockedNames.has(itemNameOf(pk))) {
+          for (const pk of r.netProdKeys) {
+            if (pk === targetKey) return true;
+            if (seen.has(pk)) continue;
+            const pName = itemNameOf(pk);
+            if (!blockedNames.has(pName) || (allowedBridges && allowedBridges.has(pName))) {
               seen.add(pk);
               bq.push(pk);
             }
           }
-          if (reachesTarget) break;
         }
       }
-      if (reachesTarget) {
-        promoted.add(itemNameOf(bk));
+      return false;
+    };
+
+    // 2. Pass 1: promote bridgeable items that reach targetKey via non-blocked steps
+    //    (skipped when chaining onto existingPromotedNames from shortest-bridge fallback)
+    const promoted = new Set();
+    if (!existingPromotedNames || existingPromotedNames.size === 0) {
+      for (const bk of hitBridges) {
+        if (canReachTarget(bk, null)) {
+          promoted.add(itemNameOf(bk));
+        }
+      }
+    }
+
+    // 3. Pass 2: when extending shortest-bridge fallback for combustion-mixture targets,
+    //    allow non-raw fluid fuel bridgeables (e.g. Py tar -> coal-gas -> combustion-mixture1)
+    //    to chain into the already-promoted bridges without pulling in raw resources like coal.
+    if (
+      existingPromotedNames &&
+      existingPromotedNames.size > 0 &&
+      itemNameOf(targetKey).startsWith("combustion-mixture")
+    ) {
+      const rawNames = new Set((db && db.proto && db.proto.raw_resources || []).map(itemNameOf));
+      for (const bk of hitBridges) {
+        const bName = itemNameOf(bk);
+        if (existingPromotedNames.has(bName) || rawNames.has(bName) || itemKindOf(bk) !== "fluid") continue;
+        if (canReachTarget(bk, existingPromotedNames)) {
+          promoted.add(bName);
+        }
       }
     }
     return promoted;
@@ -1035,7 +1418,7 @@
 
     const isAllowedAuxIngredient = (ik) => {
       const name = itemNameOf(ik);
-      if (ABUNDANT_UTILITY_FLUIDS.has(name)) return true;
+      if (ABUNDANT_UTILITY_FLUIDS.has(name) || ABUNDANT_UTILITY_FLUIDS.has(stripModItemPrefix(name))) return true;
       if (!allowedReagents.has(ik)) return false;
       if (energyTarget) {
         const it = db.items.get(ik);
@@ -1047,9 +1430,9 @@
     const canExpandIntermediate = (pk) => {
       if (inputKey && pk === inputKey) return false;
       const name = itemNameOf(pk);
-      if (ABUNDANT_UTILITY_FLUIDS.has(name)) return false;
-      if (MINERAL_BYPRODUCT_NAMES.has(name)) return false;
-      if (CORE_EXTERNAL_MATERIALS.has(name) && !BRIDGEABLE_MATERIALS.has(name)) return false;
+      if (ABUNDANT_UTILITY_FLUIDS.has(name) || ABUNDANT_UTILITY_FLUIDS.has(stripModItemPrefix(name))) return false;
+      if (isMineralByproductName(name)) return false;
+      if (isCoreExternalName(name) && !isBridgeableName(name)) return false;
       return true;
     };
 
@@ -1381,8 +1764,8 @@
           const name = itemNameOf(bk);
           if (
             blockedNames.has(name) &&
-            BRIDGEABLE_MATERIALS.has(name) &&
-            !MINERAL_BYPRODUCT_NAMES.has(name) &&
+            isBridgeableName(name) &&
+            !isMineralByproductName(name) &&
             hint.hits_chain
           ) {
             promotableByproducts.add(bk);
@@ -2625,7 +3008,7 @@
           iName.includes("low-dust") ||
           iName.includes("low-grade") ||
           iName.includes("tailings-dust");
-        const isReagentRecycle = Boolean(inputId) && CORE_EXTERNAL_MATERIALS.has(iName);
+        const isReagentRecycle = Boolean(inputId) && isCoreExternalName(iName);
         e.role = isBackArc || isRecovery || isReject || isReagentRecycle ? "recycled" : "primary";
       }
     }
@@ -2639,18 +3022,17 @@
     const allCtx = createTechContext(db, { kind: "all" });
 
     // Discover broad candidate recipes under All Techs to see which technologies touch this chain
-    const { consumers, enabledPool } = buildConsumerIndex(db, allCtx, null);
-    const blocked = new Set(CORE_EXTERNAL_MATERIALS);
-    blocked.delete(itemNameOf(inputKey));
-    blocked.delete(itemNameOf(targetKey));
+    const { consumers, enabledPool } = buildConsumerIndex(db, allCtx, null, { inputKey, targetKey });
+    const blocked = buildInputBlockedNames(db, inputKey, targetKey, null, null);
+    const extraBridgeables = collectDirectRawBridgeables(db, consumers, inputKey);
 
     let bfs = runForwardBackwardBFS(enabledPool, consumers, inputKey, targetKey, blocked, null);
     if (!bfs.candidates.length) {
-      const bridges = findShortestBridgeMaterials(consumers, inputKey, targetKey, blocked, new Set());
+      const bridges = findShortestBridgeMaterials(consumers, inputKey, targetKey, blocked, new Set(), extraBridgeables);
       for (const b of bridges) blocked.delete(b);
       bfs = runForwardBackwardBFS(enabledPool, consumers, inputKey, targetKey, blocked, null);
     } else {
-      const upgrades = findDirectUpgradeBridges(consumers, inputKey, targetKey, blocked, new Set());
+      const upgrades = findDirectUpgradeBridges(db, consumers, inputKey, targetKey, blocked, new Set(), extraBridgeables);
       for (const b of upgrades) blocked.delete(b);
       if (upgrades.size) {
         bfs = runForwardBackwardBFS(enabledPool, consumers, inputKey, targetKey, blocked, null);
@@ -2710,7 +3092,7 @@
 
       // Test if Stage 0 actually produces a chain
       const stage0Ctx = createTechContext(db, { kind: "stage", prefix: bestPrefix, stage: 0 });
-      const { consumers: c0, enabledPool: p0 } = buildConsumerIndex(db, stage0Ctx, null);
+      const { consumers: c0, enabledPool: p0 } = buildConsumerIndex(db, stage0Ctx, null, { inputKey, targetKey });
       const b0 = new Set(blocked);
       const bfs0 = runForwardBackwardBFS(p0, c0, inputKey, targetKey, b0, null);
       if (bfs0.candidates.length > 0 && curStage >= 0) {
@@ -2782,19 +3164,20 @@
       });
 
       // Group unresearched chain technologies by science-pack tier
+      const packOrder = db.sciencePackOrder && db.sciencePackOrder.length ? db.sciencePackOrder : SCIENCE_PACK_ORDER;
       const lockedTiers = new Set();
       for (const tn of chainTechs) {
         if (currentCtx.unlockedTechs.has(tn)) continue;
         const t = db.technologies.get(tn);
         if (!t || t.tr) continue;
-        const rank = techSciencePackRank(t);
-        if (rank >= 0 && rank < SCIENCE_PACK_ORDER.length) {
+        const rank = techSciencePackRank(db, t);
+        if (rank >= 0 && rank < packOrder.length) {
           lockedTiers.add(rank);
         }
       }
       for (const rank of [...lockedTiers].sort((a, b) => a - b).slice(0, 3)) {
-        const pack = SCIENCE_PACK_ORDER[rank];
-        const shortName = SCIENCE_PACK_SHORT[pack] || pack;
+        const pack = packOrder[rank];
+        const shortName = sciencePackShortLabel(db, pack);
         milestones.push({
           id: `tier:${pack}`,
           label: `+${shortName} Sci`,
@@ -2819,7 +3202,7 @@
       relevantLockedTechs.push({
         name: t.n,
         localized: t.l,
-        rank: techSciencePackRank(t),
+        rank: techSciencePackRank(db, t),
         unit_count: t.uc,
         ingredients: t.ing,
       });
@@ -2836,7 +3219,12 @@
   function discoverTargetMilestones(db, targetKey, expandedItems) {
     const currentCtx = createTechContext(db, { kind: "current" });
     const allCtx = createTechContext(db, { kind: "all" });
-    const { producers: allProducers } = buildProducerIndex(db, allCtx, null);
+    const { producers: allProducers, fallbackProducers: allFallbackProducers } = buildProducerIndex(
+      db,
+      allCtx,
+      null,
+      { targetKey }
+    );
 
     const focusItems = new Set([targetKey]);
     for (const k of expandedItems || []) {
@@ -2845,7 +3233,7 @@
 
     const touchedRecipes = new Map();
     for (const k of focusItems) {
-      for (const r of findTargetProducersForItem(allProducers, k)) {
+      for (const r of findTargetProducersForItem(allProducers, k, allFallbackProducers)) {
         touchedRecipes.set(r.n, r);
       }
     }
@@ -2918,8 +3306,8 @@
       const curStage = researchedStages.length ? Math.max(...researchedStages) : 0;
 
       const stage0Ctx = createTechContext(db, { kind: "stage", prefix: bestPrefix, stage: 0 });
-      const { producers: p0 } = buildProducerIndex(db, stage0Ctx, null);
-      if (findTargetProducersForItem(p0, targetKey).length > 0 && curStage >= 0) {
+      const { producers: p0, fallbackProducers: fp0 } = buildProducerIndex(db, stage0Ctx, null, { targetKey });
+      if (findTargetProducersForItem(p0, targetKey, fp0).length > 0 && curStage >= 0) {
         milestones.push({
           id: `stage:${bestPrefix}:0`,
           label: curStage === 0 ? "Stage 0 (Current)" : "Stage 0",
@@ -2991,19 +3379,20 @@
         isCurrent: true,
       });
 
+      const packOrder = db.sciencePackOrder && db.sciencePackOrder.length ? db.sciencePackOrder : SCIENCE_PACK_ORDER;
       const lockedTiers = new Set();
       for (const tn of chainTechs) {
         if (currentCtx.unlockedTechs.has(tn)) continue;
         const t = db.technologies.get(tn);
         if (!t || t.tr) continue;
-        const rank = techSciencePackRank(t);
-        if (rank >= 0 && rank < SCIENCE_PACK_ORDER.length) {
+        const rank = techSciencePackRank(db, t);
+        if (rank >= 0 && rank < packOrder.length) {
           lockedTiers.add(rank);
         }
       }
       for (const rank of [...lockedTiers].sort((a, b) => a - b).slice(0, 3)) {
-        const pack = SCIENCE_PACK_ORDER[rank];
-        const shortName = SCIENCE_PACK_SHORT[pack] || pack;
+        const pack = packOrder[rank];
+        const shortName = sciencePackShortLabel(db, pack);
         milestones.push({
           id: `tier:${pack}`,
           label: `+${shortName} Sci`,
@@ -3027,7 +3416,7 @@
       relevantLockedTechs.push({
         name: t.n,
         localized: t.l,
-        rank: techSciencePackRank(t),
+        rank: techSciencePackRank(db, t),
         unit_count: t.uc,
         ingredients: t.ing,
       });
@@ -3064,7 +3453,9 @@
     }
 
     const techCtx = createTechContext(db, config.techSpec);
-    const { producers, enabledPool } = buildProducerIndex(db, techCtx, excludedRecipes);
+    const { producers, fallbackProducers, enabledPool } = buildProducerIndex(db, techCtx, excludedRecipes, {
+      targetKey,
+    });
 
     const userExternalItems = new Set();
     const userLocalItems = new Set();
@@ -3092,7 +3483,7 @@
       localCraftSet.add(k);
     }
 
-    if (findTargetProducersForItem(producers, targetKey).length === 0) {
+    if (findTargetProducersForItem(producers, targetKey, fallbackProducers).length === 0) {
       return {
         ok: false,
         error: `No unlocked recipe produces ${db.items.get(targetKey).l} under ${techCtx.label}. Try switching to All Techs or clearing recipe exclusions.`,
@@ -3100,7 +3491,13 @@
       };
     }
 
-    const { candidatesMap, visitedLocal } = discoverTargetCandidates(producers, targetKey, localCraftSet, extractedSet);
+    const { candidatesMap, visitedLocal } = discoverTargetCandidates(
+      producers,
+      targetKey,
+      localCraftSet,
+      extractedSet,
+      fallbackProducers
+    );
     if (candidatesMap.size === 0) {
       return {
         ok: false,
@@ -3233,6 +3630,7 @@
     const itemIdx = new Map(allItems.map((k, i) => [k, i]));
 
     const producedKeys = new Set();
+    const netProducedKeys = new Set();
     const consumedKeys = new Set();
     const multiOutProducedKeys = new Set();
     for (const r of candidates) {
@@ -3240,6 +3638,7 @@
         producedKeys.add(pk);
         if (r.out.length > 1) multiOutProducedKeys.add(pk);
       }
+      for (const pk of r.netProdKeys || r.prodKeys) netProducedKeys.add(pk);
       for (const ik of r.ingKeys) consumedKeys.add(ik);
     }
 
@@ -3337,7 +3736,7 @@
       const r = candidates[j];
       const eff = machineEffects[j];
       const machinesPerCraft = r.t / (eff.effectiveSpeed || 1.0);
-      colCost[j] = (r.v || r.syntheticKind ? 2e-5 : 1e-5) * machinesPerCraft;
+      colCost[j] = Math.max(1e-6, (r.v || r.syntheticKind ? 2e-5 : 1e-5) * machinesPerCraft);
       if (extractedSet.size > 0 && r.ingKeys.some((ik) => extractedSet.has(ik))) {
         colUpper[j] = 0.0;
       }
@@ -3566,7 +3965,7 @@
       const it = db.items.get(k);
       if (it.k === "fluid") totalImportFluids += rate;
       else totalImportItems += rate;
-      const prods = findTargetProducersForItem(producers, k);
+      const prods = findTargetProducersForItem(producers, k, fallbackProducers);
       const isRaw = rawSet.has(k);
       const canCraftLocally = prods.length > 0;
       nodes.push({
@@ -3718,7 +4117,7 @@
         active: prodRate > tol,
         is_extracted: extractedSet.has(k),
         in_candidate_graph: visitedLocal.has(k),
-        producer_count: findTargetProducersForItem(producers, k).length,
+        producer_count: findTargetProducersForItem(producers, k, fallbackProducers).length,
       });
     }
     expandedItemsOut.sort(
@@ -3820,7 +4219,7 @@
     }
 
     const techCtx = createTechContext(db, config.techSpec);
-    const { consumers, enabledPool } = buildConsumerIndex(db, techCtx, excludedRecipes);
+    const { consumers, enabledPool } = buildConsumerIndex(db, techCtx, excludedRecipes, { inputKey, targetKey });
 
     const userExternalItems = new Set();
     const userLocalItems = new Set();
@@ -3841,11 +4240,8 @@
     const userExternalNames = new Set([...userExternalItems].map(itemNameOf));
     const userLocalNames = new Set([...userLocalItems].map(itemNameOf));
 
-    const blockedNames = new Set(CORE_EXTERNAL_MATERIALS);
-    for (const n of userExternalNames) blockedNames.add(n);
-    for (const n of userLocalNames) blockedNames.delete(n);
-    blockedNames.delete(itemNameOf(inputKey));
-    blockedNames.delete(itemNameOf(targetKey));
+    const blockedNames = buildInputBlockedNames(db, inputKey, targetKey, userExternalNames, userLocalNames);
+    const extraBridgeables = collectDirectRawBridgeables(db, consumers, inputKey);
 
     // Phase 1: Direct forward+backward discovery
     const extraSeeds = extractedSet.size > 0 ? extractedSet : null;
@@ -3854,17 +4250,64 @@
 
     if (discovery.candidates.length === 0) {
       // Fallback: shortest-bridge path-aware promotion
-      const bridges = findShortestBridgeMaterials(consumers, inputKey, targetKey, blockedNames, userExternalNames);
-      for (const b of bridges) {
-        blockedNames.delete(b);
-        autoPromoted.add(b);
-      }
+      const bridges = findShortestBridgeMaterials(
+        consumers,
+        inputKey,
+        targetKey,
+        blockedNames,
+        userExternalNames,
+        extraBridgeables
+      );
       if (bridges.size > 0) {
+        // Also check non-raw fluid bridgeables that chain into the promoted bridges
+        // (e.g. Py raw-coal -> [tar] -> [coal-gas] -> combustion-mixture1) BEFORE
+        // unblocking bridges so hitBridges stays scoped to direct 1-hop byproducts.
+        const chainedUpgrades = findDirectUpgradeBridges(
+          db,
+          consumers,
+          inputKey,
+          targetKey,
+          blockedNames,
+          userExternalNames,
+          extraBridgeables,
+          null,
+          bridges
+        );
+        for (const b of bridges) {
+          blockedNames.delete(b);
+          autoPromoted.add(b);
+        }
+        for (const b of chainedUpgrades) {
+          blockedNames.delete(b);
+          autoPromoted.add(b);
+        }
         discovery = runForwardBackwardBFS(enabledPool, consumers, inputKey, targetKey, blockedNames, null, extraSeeds);
       }
     } else {
-      // Upgrade check: promote clean 1-hop non-mineral bridges (e.g. raw-coal -> [coal] -> coke)
-      const upgrades = findDirectUpgradeBridges(consumers, inputKey, targetKey, blockedNames, userExternalNames);
+      // Collect external co-reagents of the already-discovered direct chain so upgrade probing
+      // never promotes a catalytic wear byproduct back into a required co-reagent (e.g. SE
+      // Naquium consuming se-iridium-plate and emitting trace se-iridium-powder).
+      const directExternalReagents = new Set();
+      for (const r of discovery.candidates) {
+        for (const ik of r.ingKeys) {
+          if (ik !== inputKey && ik !== targetKey && !discovery.chainIntermediates.has(ik)) {
+            directExternalReagents.add(ik);
+          }
+        }
+      }
+      // Upgrade check: promote clean 1-hop non-mineral bridges (e.g. raw-coal -> [coal] -> coke,
+      // se-core-fragment-iron-ore -> [se-core-fragment-omni] -> iron-ore)
+      const upgrades = findDirectUpgradeBridges(
+        db,
+        consumers,
+        inputKey,
+        targetKey,
+        blockedNames,
+        userExternalNames,
+        extraBridgeables,
+        directExternalReagents,
+        null
+      );
       for (const b of upgrades) {
         blockedNames.delete(b);
         autoPromoted.add(b);
@@ -4039,9 +4482,15 @@
     const itemIdx = new Map(allItems.map((k, i) => [k, i]));
 
     const producedKeys = new Set();
+    const netProducedKeys = new Set();
     const consumedKeys = new Set();
+    const multiOutProducedKeys = new Set();
     for (const r of candidates) {
-      for (const pk of r.prodKeys) producedKeys.add(pk);
+      for (const pk of r.prodKeys) {
+        producedKeys.add(pk);
+        if (r.out.length > 1) multiOutProducedKeys.add(pk);
+      }
+      for (const pk of r.netProdKeys || r.prodKeys) netProducedKeys.add(pk);
       for (const ik of r.ingKeys) consumedKeys.add(ik);
     }
 
@@ -4074,9 +4523,10 @@
       }
 
       if (chainIntermediates.has(k) && !userExternalItems.has(k)) {
-        // Allow surplus export on non-strict intermediates if they are user-marked export,
-        // otherwise strict internal balance (import=0, export=0)
-        if (userExportItems.has(k)) {
+        // Never import chain intermediates (prevents unbounded bypass).
+        // Allow penalized surplus export if explicitly marked "export" or produced by a
+        // multi-output recipe (prevents false LP infeasibility on stoichiometric co-products).
+        if (userExportItems.has(k) || multiOutProducedKeys.has(k)) {
           byproductKeys.push(k);
         }
         continue;
@@ -4090,11 +4540,11 @@
         if (producedKeys.has(k)) byproductKeys.push(k);
       } else if (userExportItems.has(k) || (producedKeys.has(k) && !consumedKeys.has(k))) {
         byproductKeys.push(k);
-      } else if (consumedKeys.has(k) && !producedKeys.has(k)) {
+      } else if (consumedKeys.has(k) && !netProducedKeys.has(k)) {
         reagentKeys.push(k);
       } else {
         // Both produced and consumed outside chainIntermediates (e.g. sand recycled from grade-2)
-        if (CORE_EXTERNAL_MATERIALS.has(kName) || userExternalItems.has(k)) {
+        if (isCoreExternalName(kName) || userExternalItems.has(k)) {
           reagentKeys.push(k);
           byproductKeys.push(k);
         } else {
@@ -4188,31 +4638,35 @@
     const matrixIndices = Int32Array.from(indicesList);
     const matrixValues = Float64Array.from(valuesList);
 
-    // Objective (minimize colCost^T v):
-    // 1. Maximize target export (-1.0)
-    // 2. Penalize external reagent imports (+1e-5, or energy-calibrated fuel guard on energy targets)
-    // 3. Tiny penalty on surplus exports of recycled intermediates (+1e-6)
-    // 4. Tiny tiebreaker on building count (+1e-7 * machines_per_craft)
+    // Objective (minimize colCost^T v), scaled by 100 so all nonzero weights stay >= 1e-6 (avoiding HiGHS small-cost warnings):
+    // 1. Maximize target export (-100.0)
+    // 2. Penalize external reagent imports (+1e-3, or energy-calibrated fuel guard * 100 on energy targets)
+    // 3. Penalize surplus exports of multi-output chain intermediates (+1e-2) and recycled intermediates (+1e-4)
+    // 4. Tiny tiebreaker on building count (+max(1e-6, 1e-5 * machines_per_craft))
+    const OBJ_SCALE = 100.0;
     let fuelGuardActive = false;
     function runInputLp(applyFuelGuard) {
       fuelGuardActive = false;
       colCost.fill(0);
-      colCost[nR + nImp + 0] = -1.0;
+      colCost[nR + nImp + 0] = -OBJ_SCALE;
       for (let i = 0; i < nImp; i++) {
-        const cost = inputReagentImportCost(db, reagentKeys[i], targetKey, userExternalItems, applyFuelGuard);
-        if (cost > 1e-5) fuelGuardActive = true;
-        colCost[nR + i] = cost;
+        const rawCost = inputReagentImportCost(db, reagentKeys[i], targetKey, userExternalItems, applyFuelGuard);
+        if (rawCost > 1e-5) fuelGuardActive = true;
+        colCost[nR + i] = rawCost * OBJ_SCALE;
       }
       for (let e = 1; e < nExp; e++) {
-        if (byproductOnlyIntermediates.has(exportKeys[e]) || userUseItems.has(exportKeys[e])) {
-          colCost[nR + nImp + e] = 1e-6;
+        const ek = exportKeys[e];
+        if (chainIntermediates.has(ek) && !userExportItems.has(ek)) {
+          colCost[nR + nImp + e] = 1e-2;
+        } else if (byproductOnlyIntermediates.has(ek) || userUseItems.has(ek)) {
+          colCost[nR + nImp + e] = 1e-4;
         }
       }
       for (let j = 0; j < nR; j++) {
         const r = candidates[j];
         const eff = machineEffects[j];
         const machinesPerCraft = r.t / (eff.effectiveSpeed || 1.0);
-        colCost[j] = 1e-7 * machinesPerCraft;
+        colCost[j] = Math.max(1e-6, 1e-5 * machinesPerCraft);
       }
       return highs.raw.lpCall({
         numCols,
@@ -4299,6 +4753,13 @@
     }
 
     const targetRate = sol[nR + nImp + 0];
+    if (!(targetRate > tol)) {
+      return {
+        ok: false,
+        error: `No feasible production route yields ${db.items.get(targetKey).l} from ${db.items.get(inputKey).l} under ${techCtx.label}. Try marking a missing co-ingredient as External Import or clearing recipe exclusions.`,
+        techLabel: techCtx.label,
+      };
+    }
     const extractedOut = new Map();
     const byproductsOut = new Map();
     for (let e = 1; e < nExp; e++) {

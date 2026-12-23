@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
@@ -184,6 +185,123 @@ TILE_LAYER_GROUP_RANK: dict[str, int] = {
     "ground-artificial": 4,
     "top": 5,
 }
+
+
+_NATURAL_SPLIT_RE = re.compile(r"(\d+)")
+_INTERNAL_SURFACE_NAMES = frozenset({"aai-signals"})
+
+
+def _natural_sort_key(text: str) -> list[tuple[int, int | str]]:
+    """Case-insensitive natural sort key so `spaceship-5` sorts before `spaceship-13`."""
+    return [
+        (0, int(tok)) if tok.isdigit() else (1, tok)
+        for tok in _NATURAL_SPLIT_RE.split(text.lower())
+        if tok
+    ]
+
+
+def classify_surface_metadata(sinfo: dict[str, Any]) -> dict[str, Any]:
+    """Normalize surface classification and space-travel fields from raw exporter metadata.
+
+    Falls back to name/flag heuristics when compiling older exports that predate schema v6.
+    """
+    name = str(sinfo.get("name") or "")
+    name_low = name.lower()
+    raw_zt = sinfo.get("zone_type")
+    zone_type = str(raw_zt) if isinstance(raw_zt, str) and raw_zt else None
+
+    if "is_internal" in sinfo and sinfo["is_internal"] is not None:
+        is_internal = bool(sinfo["is_internal"])
+    else:
+        is_internal = (
+            zone_type == "starmap"
+            or name_low in _INTERNAL_SURFACE_NAMES
+            or name_low.startswith("starmap-")
+        )
+
+    if zone_type is None:
+        if name_low.startswith("starmap-"):
+            zone_type = "starmap"
+        elif is_internal:
+            zone_type = "internal"
+        elif bool(sinfo.get("is_space_platform")) or name_low.startswith("spaceship-"):
+            zone_type = "spaceship"
+        elif name_low.startswith("vault ") or name_low == "vault":
+            zone_type = "vault"
+        elif name_low.endswith(" orbit"):
+            zone_type = "orbit"
+        elif "asteroid belt" in name_low:
+            zone_type = "asteroid-belt"
+        elif "asteroid field" in name_low:
+            zone_type = "asteroid-field"
+        elif bool(sinfo.get("is_planet")):
+            zone_type = "planet"
+
+    if is_internal:
+        surface_group = "internal"
+    elif zone_type == "spaceship" or bool(sinfo.get("is_space_platform")) or name_low.startswith("spaceship-"):
+        surface_group = "spaceship"
+    elif zone_type == "vault" or name_low.startswith("vault ") or name_low == "vault":
+        surface_group = "vault"
+    else:
+        surface_group = "zone"
+
+    raw_dv = sinfo.get("delta_v")
+    delta_v = int(round(float(raw_dv))) if isinstance(raw_dv, (int, float)) and not isinstance(raw_dv, bool) else None
+    raw_hi = sinfo.get("hierarchy_index")
+    hierarchy_index = int(raw_hi) if isinstance(raw_hi, (int, float)) and not isinstance(raw_hi, bool) else None
+    raw_km = sinfo.get("space_distance_km")
+    space_distance_km = int(round(float(raw_km))) if isinstance(raw_km, (int, float)) and not isinstance(raw_km, bool) else None
+
+    return {
+        "zone_type": zone_type,
+        "surface_group": surface_group,
+        "delta_v": delta_v,
+        "hierarchy_index": hierarchy_index,
+        "space_distance_km": space_distance_km,
+        "is_internal": is_internal,
+    }
+
+
+_SURFACE_GROUP_RANK: dict[str, int] = {
+    "zone": 0,
+    "spaceship": 1,
+    "vault": 2,
+    "internal": 3,
+}
+
+
+def sort_surfaces_manifest(surfaces: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Order surfaces for the map selector: playable zones by delta-V from Nauvis
+    (falling back to Space Age km distance, then natural alphabetical), then
+    spaceships/platforms, then vaults, with internal surfaces last.
+    """
+    def _sort_key(s: dict[str, Any]) -> tuple[Any, ...]:
+        meta = classify_surface_metadata(s)
+        grp = s.get("surface_group") or meta["surface_group"]
+        grp_rank = _SURFACE_GROUP_RANK.get(grp, 0)
+        name = str(s.get("name") or "")
+        loc = str(s.get("localised_name") or name)
+        nat = _natural_sort_key(loc)
+        sidx = int(s.get("index", 0))
+
+        if grp_rank == 0:
+            dv = meta["delta_v"]
+            km = meta["space_distance_km"]
+            hi = meta["hierarchy_index"]
+            is_home = 0 if (name.lower() == "nauvis" or dv == 0 or km == 0) else 1
+            if dv is not None:
+                dist_key = (0, dv)
+            elif km is not None:
+                dist_key = (0, km)
+            else:
+                dist_key = (1, 0)
+            hi_key = hi if hi is not None else 999999
+            return (grp_rank, is_home, dist_key, hi_key, nat, sidx)
+
+        return (grp_rank, 0, (0, 0), 0, nat, sidx)
+
+    return sorted(surfaces, key=_sort_key)
 
 
 def _rotate_offset(px: float, py: float, d: int) -> tuple[float, float]:
@@ -2739,13 +2857,16 @@ def compile_world(
 
         # Index trains by id
         trains_by_id = {str(tr["id"]): tr for tr in (sinfo.get("trains") or [])}
+        surf_cls = classify_surface_metadata(sinfo)
 
-        surfaces_manifest.append({
+        surf_entry: dict[str, Any] = {
             "index": sidx,
             "name": sinfo["name"],
             "localised_name": sinfo.get("localised_name") or sinfo["name"],
             "is_planet": bool(sinfo.get("is_planet")),
             "is_space_platform": bool(sinfo.get("is_space_platform")),
+            "surface_group": surf_cls["surface_group"],
+            "is_internal": surf_cls["is_internal"],
             "world_min": [wmin_x, wmin_y],
             "world_max": [wmax_x, wmax_y],
             "overview_url": f"/assets/data/world/s{sidx}/overview.webp",
@@ -2766,9 +2887,20 @@ def compile_world(
             "fluid_segments": fluid_segments,
             "trains": trains_by_id,
             "search_url": f"/assets/data/world/s{sidx}/search.json",
-        })
+        }
+        if surf_cls["zone_type"] is not None:
+            surf_entry["zone_type"] = surf_cls["zone_type"]
+        if surf_cls["delta_v"] is not None:
+            surf_entry["delta_v"] = surf_cls["delta_v"]
+        if surf_cls["hierarchy_index"] is not None:
+            surf_entry["hierarchy_index"] = surf_cls["hierarchy_index"]
+        if surf_cls["space_distance_km"] is not None:
+            surf_entry["space_distance_km"] = surf_cls["space_distance_km"]
+        surfaces_manifest.append(surf_entry)
         total_entities += len(raw_ents)
         total_regions += len(region_names)
+
+    surfaces_manifest = sort_surfaces_manifest(surfaces_manifest)
 
     game_tick = int(meta.get("game_tick", 0))
     ticks_played = int(meta.get("ticks_played", game_tick))

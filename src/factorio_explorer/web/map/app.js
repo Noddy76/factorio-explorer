@@ -10,6 +10,129 @@ import { FactoryMapRenderer } from "./renderer.js";
 import { renderRichTextDOM, resolveIconUrl, richTextToPlain } from "./richtext.js";
 import { SpatialStore } from "./spatial.js";
 
+const NATURAL_COLLATOR = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+const INTERNAL_SURFACE_NAMES = new Set(["aai-signals"]);
+const SURFACE_GROUP_ORDER = ["zone", "spaceship", "vault"];
+const SURFACE_GROUP_RANK = { zone: 0, spaceship: 1, vault: 2, internal: 3 };
+
+export function classifySurface(s) {
+  const name = String(s?.name || "");
+  const nameLow = name.toLowerCase();
+  let zoneType = typeof s?.zone_type === "string" && s.zone_type ? s.zone_type : null;
+  const isInternal =
+    typeof s?.is_internal === "boolean"
+      ? s.is_internal
+      : zoneType === "starmap" || INTERNAL_SURFACE_NAMES.has(nameLow) || nameLow.startsWith("starmap-");
+
+  if (!zoneType) {
+    if (nameLow.startsWith("starmap-")) zoneType = "starmap";
+    else if (isInternal) zoneType = "internal";
+    else if (s?.is_space_platform || nameLow.startsWith("spaceship-")) zoneType = "spaceship";
+    else if (nameLow.startsWith("vault ") || nameLow === "vault") zoneType = "vault";
+    else if (nameLow.endsWith(" orbit")) zoneType = "orbit";
+    else if (nameLow.includes("asteroid belt")) zoneType = "asteroid-belt";
+    else if (nameLow.includes("asteroid field")) zoneType = "asteroid-field";
+    else if (s?.is_planet) zoneType = "planet";
+  }
+
+  let group = typeof s?.surface_group === "string" && s.surface_group ? s.surface_group : null;
+  if (!group) {
+    if (isInternal) group = "internal";
+    else if (zoneType === "spaceship" || s?.is_space_platform || nameLow.startsWith("spaceship-")) group = "spaceship";
+    else if (zoneType === "vault" || nameLow.startsWith("vault ") || nameLow === "vault") group = "vault";
+    else group = "zone";
+  }
+
+  const deltaV = typeof s?.delta_v === "number" && Number.isFinite(s.delta_v) ? s.delta_v : null;
+  const spaceDistanceKm =
+    typeof s?.space_distance_km === "number" && Number.isFinite(s.space_distance_km) ? s.space_distance_km : null;
+  const hierarchyIndex =
+    typeof s?.hierarchy_index === "number" && Number.isFinite(s.hierarchy_index) ? s.hierarchy_index : null;
+
+  return { group, zoneType, isInternal, deltaV, spaceDistanceKm, hierarchyIndex };
+}
+
+export function organizeSurfacesForSelector(rawSurfaces) {
+  const entries = (rawSurfaces || []).map((surface) => ({
+    surface,
+    meta: classifySurface(surface),
+  }));
+
+  const visible = entries
+    .filter((entry) => !entry.meta.isInternal && entry.meta.group !== "internal")
+    .toSorted((a, b) => {
+      const grpDiff = (SURFACE_GROUP_RANK[a.meta.group] ?? 0) - (SURFACE_GROUP_RANK[b.meta.group] ?? 0);
+      if (grpDiff !== 0) return grpDiff;
+
+      const nameA = String(a.surface.name || "");
+      const nameB = String(b.surface.name || "");
+      const locA = String(a.surface.localised_name || nameA);
+      const locB = String(b.surface.localised_name || nameB);
+
+      if (a.meta.group === "zone") {
+        const homeA = nameA.toLowerCase() === "nauvis" || a.meta.deltaV === 0 || a.meta.spaceDistanceKm === 0 ? 0 : 1;
+        const homeB = nameB.toLowerCase() === "nauvis" || b.meta.deltaV === 0 || b.meta.spaceDistanceKm === 0 ? 0 : 1;
+        if (homeA !== homeB) return homeA - homeB;
+
+        const distA = a.meta.deltaV ?? a.meta.spaceDistanceKm;
+        const distB = b.meta.deltaV ?? b.meta.spaceDistanceKm;
+        const hasDistA = distA !== null ? 0 : 1;
+        const hasDistB = distB !== null ? 0 : 1;
+        if (hasDistA !== hasDistB) return hasDistA - hasDistB;
+        if (distA !== null && distB !== null && distA !== distB) return distA - distB;
+
+        const hiA = a.meta.hierarchyIndex ?? 999999;
+        const hiB = b.meta.hierarchyIndex ?? 999999;
+        if (hiA !== hiB) return hiA - hiB;
+      }
+
+      const cmpName = NATURAL_COLLATOR.compare(locA, locB);
+      if (cmpName !== 0) return cmpName;
+      return (a.surface.index || 0) - (b.surface.index || 0);
+    });
+
+  const groupedObj =
+    typeof Object.groupBy === "function"
+      ? Object.groupBy(visible, (entry) => entry.meta.group)
+      : visible.reduce((acc, entry) => {
+          (acc[entry.meta.group] ??= []).push(entry);
+          return acc;
+        }, Object.create(null));
+  const groups = [];
+  for (const key of SURFACE_GROUP_ORDER) {
+    const items = groupedObj[key];
+    if (!items || !items.length) continue;
+    let label = "Planets & Zones";
+    if (key === "spaceship") {
+      const hasPlatform = items.some((e) => e.surface.is_space_platform);
+      const hasShip = items.some((e) => !e.surface.is_space_platform);
+      label = hasPlatform && hasShip ? "Spaceships & Platforms" : hasPlatform ? "Space Platforms" : "Spaceships";
+    } else if (key === "vault") {
+      label = "Vaults";
+    }
+    groups.push({ key, label, items });
+  }
+
+  return {
+    visibleSurfaces: visible.map((entry) => entry.surface),
+    groups,
+  };
+}
+
+export function formatSurfaceOptionLabel(surface, meta, hasMultipleGroups) {
+  const base = surface.localised_name || surface.name;
+  let suffix = "";
+  if (meta.deltaV !== null && meta.deltaV > 0) {
+    suffix = ` (${meta.deltaV.toLocaleString("en-US")} Δv)`;
+  } else if (meta.spaceDistanceKm !== null && meta.spaceDistanceKm > 0) {
+    suffix = ` (${meta.spaceDistanceKm.toLocaleString("en-US")} km)`;
+  } else if (!hasMultipleGroups) {
+    if (surface.is_space_platform) suffix = " [Platform]";
+    else if (surface.is_planet) suffix = " [Planet]";
+  }
+  return `${base}${suffix}`;
+}
+
 export async function mountFactoryMap(rootEl, config) {
   const surfaceWrap = document.getElementById("surface-wrap");
   const surfaceSelect = document.getElementById("surface-select");
@@ -313,21 +436,36 @@ export async function mountFactoryMap(rootEl, config) {
   });
   renderer.loadAtlases(manifest.atlas_base);
 
-  // Surface selector (for Space Age / SE multi-surface worlds)
+  // Surface selector (ordered by Δv / distance from Nauvis, grouped by type, hiding internal surfaces)
   const surfaces = manifest.surfaces || [];
-  if (surfaces.length > 1) {
+  const { visibleSurfaces, groups: surfaceGroups } = organizeSurfacesForSelector(surfaces);
+  if (visibleSurfaces.length > 1) {
     surfaceWrap.hidden = false;
-    for (const s of surfaces) {
-      const opt = document.createElement("option");
-      opt.value = String(s.index);
-      const badge = s.is_space_platform ? " [Platform]" : s.is_planet ? " [Planet]" : "";
-      opt.textContent = `${s.localised_name || s.name}${badge}`;
-      surfaceSelect.append(opt);
+    const useOptGroups = surfaceGroups.length > 1;
+    const optionNodes = [];
+    for (const grp of surfaceGroups) {
+      const makeOption = ({ surface, meta }) => {
+        const opt = document.createElement("option");
+        opt.value = String(surface.index);
+        opt.textContent = formatSurfaceOptionLabel(surface, meta, useOptGroups);
+        return opt;
+      };
+      if (useOptGroups) {
+        const og = document.createElement("optgroup");
+        og.label = grp.label;
+        og.replaceChildren(...grp.items.map(makeOption));
+        optionNodes.push(og);
+      } else {
+        for (const item of grp.items) {
+          optionNodes.push(makeOption(item));
+        }
+      }
     }
+    surfaceSelect.replaceChildren(...optionNodes);
   }
 
   const switchSurface = (surfaceIdx, preserveUrlView = false) => {
-    const s = surfaces.find((x) => x.index === surfaceIdx) || surfaces[0];
+    const s = surfaces.find((x) => x.index === surfaceIdx) || visibleSurfaces[0] || surfaces[0];
     if (!s) return;
     surfaceSelect.value = String(s.index);
     store.setSurface(s);
@@ -599,7 +737,8 @@ export async function mountFactoryMap(rootEl, config) {
 
   // Apply initial URL state (?s=&x=&y=&z=&u=&search=&recipe=&item=&entity=)
   const params = new URLSearchParams(location.search);
-  const initS = params.has("s") ? Number(params.get("s")) : (surfaces[0] ? surfaces[0].index : 1);
+  const defaultSurface = visibleSurfaces[0] || surfaces[0];
+  const initS = params.has("s") ? Number(params.get("s")) : (defaultSurface ? defaultSurface.index : 1);
   switchSurface(initS, true);
 
   const ux = Number(params.get("x"));
@@ -698,13 +837,15 @@ export async function mountFactoryMap(rootEl, config) {
 }
 
 // Auto-bootstrap on standalone page load
-const cfgEl = document.getElementById("app-config");
-const rootEl = document.getElementById("map-root");
-if (cfgEl && rootEl) {
-  const config = JSON.parse(cfgEl.textContent);
-  mountFactoryMap(rootEl, config).catch((err) => {
-    console.error("Failed to initialize Factory Map:", err);
-    const lt = document.getElementById("loading-text");
-    if (lt) lt.textContent = `Error loading map: ${err.message}`;
-  });
+if (typeof document !== "undefined") {
+  const cfgEl = document.getElementById("app-config");
+  const rootEl = document.getElementById("map-root");
+  if (cfgEl && rootEl) {
+    const config = JSON.parse(cfgEl.textContent);
+    mountFactoryMap(rootEl, config).catch((err) => {
+      console.error("Failed to initialize Factory Map:", err);
+      const lt = document.getElementById("loading-text");
+      if (lt) lt.textContent = `Error loading map: ${err.message}`;
+    });
+  }
 }

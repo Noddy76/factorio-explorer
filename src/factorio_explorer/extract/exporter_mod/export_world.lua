@@ -896,7 +896,204 @@ local function compute_surface_bounds(surface)
   return wmin, wmax, generated_chunks
 end
 
-local function export_surface(surface)
+-- Space Exploration delta-V & zone metadata (matches SE scripts/zone.lua constants & formulas).
+local SE_TRAVEL_COST_INTERSTELLAR = 400
+local SE_TRAVEL_COST_STAR_GRAVITY = 500
+local SE_TRAVEL_COST_PLANET_GRAVITY = 100
+local SE_TRAVEL_COST_SPACE_DISTORTION = SE_TRAVEL_COST_INTERSTELLAR * 25
+
+local function collect_se_surface_metadata()
+  if not (remote and remote.interfaces and remote.interfaces["space-exploration"]) then
+    return nil
+  end
+  local iface = remote.interfaces["space-exploration"]
+  local zones_by_id = {}
+  local zones_by_surface = {}
+  local nauvis_zone = nil
+
+  if iface.get_zone_index then
+    local ok, zlist = pcall(remote.call, "space-exploration", "get_zone_index", {})
+    if ok and type(zlist) == "table" then
+      for _, z in pairs(zlist) do
+        if type(z) == "table" and z.index ~= nil then
+          zones_by_id[z.index] = z
+          if z.surface_index ~= nil then
+            zones_by_surface[z.surface_index] = z
+          end
+          if z.is_homeworld and not nauvis_zone then
+            nauvis_zone = z
+          end
+        end
+      end
+    end
+  end
+
+  if not nauvis_zone and iface.get_zone_from_name then
+    local ok, nz = pcall(remote.call, "space-exploration", "get_zone_from_name", { zone_name = "Nauvis" })
+    if ok and type(nz) == "table" then
+      nauvis_zone = zones_by_id[nz.index] or nz
+    end
+  end
+  if not nauvis_zone then
+    nauvis_zone = zones_by_surface[1]
+  end
+
+  local function get_parent(z)
+    if type(z) ~= "table" or z.parent_index == nil then return nil end
+    return zones_by_id[z.parent_index]
+  end
+
+  local function get_star_gw(z, depth)
+    if type(z) ~= "table" or (depth or 0) > 8 then return 0 end
+    if z.type == "orbit" then
+      local p = get_parent(z)
+      if p then return get_star_gw(p, (depth or 0) + 1) end
+    end
+    return z.star_gravity_well or 0
+  end
+
+  local function get_planet_gw(z, depth)
+    if type(z) ~= "table" or (depth or 0) > 8 then return 0 end
+    if z.type == "orbit" then
+      local p = get_parent(z)
+      if p then
+        if p.type == "star" then
+          return 0
+        elseif p.type == "planet" then
+          return get_planet_gw(p, (depth or 0) + 1) - 1
+        else
+          return get_planet_gw(p, (depth or 0) + 1) - 0.5
+        end
+      end
+    end
+    return z.planet_gravity_well or 0
+  end
+
+  local function get_space_distortion(z)
+    if type(z) ~= "table" then return 0 end
+    if z.space_distortion ~= nil then return z.space_distortion end
+    return (z.type == "anomaly") and 1 or 0
+  end
+
+  local function get_stellar_pos(z, depth)
+    if type(z) ~= "table" or (depth or 0) > 8 then return nil end
+    if z.type == "anomaly" then return { x = 0, y = 0 } end
+    if z.stellar_position ~= nil then return z.stellar_position end
+    local p = get_parent(z)
+    if p then return get_stellar_pos(p, (depth or 0) + 1) end
+    return nil
+  end
+
+  local function compute_travel_delta_v(origin, dest)
+    if type(origin) ~= "table" or type(dest) ~= "table" then return nil end
+    if origin.index ~= nil and origin.index == dest.index then return 0 end
+    local o_sd = get_space_distortion(origin)
+    local d_sd = get_space_distortion(dest)
+    local o_sgw = get_star_gw(origin, 0)
+    local d_sgw = get_star_gw(dest, 0)
+    local o_pgw = get_planet_gw(origin, 0)
+    local d_pgw = get_planet_gw(dest, 0)
+
+    if o_sd > 0 and d_sd > 0 then
+      return SE_TRAVEL_COST_INTERSTELLAR * math.abs(o_sd - d_sd)
+    elseif o_sd > 0 then
+      return SE_TRAVEL_COST_SPACE_DISTORTION + SE_TRAVEL_COST_STAR_GRAVITY * d_sgw + SE_TRAVEL_COST_PLANET_GRAVITY * d_pgw
+    elseif d_sd > 0 then
+      return SE_TRAVEL_COST_SPACE_DISTORTION + SE_TRAVEL_COST_STAR_GRAVITY * o_sgw + SE_TRAVEL_COST_PLANET_GRAVITY * o_pgw
+    end
+
+    local o_sp = get_stellar_pos(origin, 0)
+    local d_sp = get_stellar_pos(dest, 0)
+    if not (o_sp and d_sp) then return nil end
+    if o_sp.x == d_sp.x and o_sp.y == d_sp.y then
+      if o_sgw == d_sgw then
+        return SE_TRAVEL_COST_PLANET_GRAVITY * math.abs(o_pgw - d_pgw)
+      else
+        return SE_TRAVEL_COST_STAR_GRAVITY * math.abs(d_sgw - o_sgw)
+          + SE_TRAVEL_COST_PLANET_GRAVITY * o_pgw
+          + SE_TRAVEL_COST_PLANET_GRAVITY * d_pgw
+      end
+    else
+      local dx = (o_sp.x or 0) - (d_sp.x or 0)
+      local dy = (o_sp.y or 0) - (d_sp.y or 0)
+      return SE_TRAVEL_COST_INTERSTELLAR * math.sqrt(dx * dx + dy * dy)
+        + SE_TRAVEL_COST_STAR_GRAVITY * o_sgw
+        + SE_TRAVEL_COST_PLANET_GRAVITY * o_pgw
+        + SE_TRAVEL_COST_STAR_GRAVITY * d_sgw
+        + SE_TRAVEL_COST_PLANET_GRAVITY * d_pgw
+    end
+  end
+
+  return {
+    zones_by_surface = zones_by_surface,
+    nauvis_zone = nauvis_zone,
+    has_surface_type = iface.get_surface_type ~= nil,
+    compute_delta_v = compute_travel_delta_v,
+  }
+end
+
+-- Factorio 2.0/2.1 Space Age planet distances from Nauvis (shortest-path km over space connections).
+local function collect_space_age_distances()
+  local dists = {}
+  local conns = safe_get(function() return prototypes and prototypes.space_connection end, nil)
+  if not conns then return dists end
+
+  local adj = {}
+  local has_edge = false
+  local ok_iter = pcall(function()
+    for _, conn in pairs(conns) do
+      local from_n = conn.from and conn.from.name
+      local to_n = conn.to and conn.to.name
+      local len = tonumber(conn.length)
+      if from_n and to_n and len and len >= 0 then
+        adj[from_n] = adj[from_n] or {}
+        adj[to_n] = adj[to_n] or {}
+        if adj[from_n][to_n] == nil or len < adj[from_n][to_n] then
+          adj[from_n][to_n] = len
+        end
+        if adj[to_n][from_n] == nil or len < adj[to_n][from_n] then
+          adj[to_n][from_n] = len
+        end
+        has_edge = true
+      end
+    end
+  end)
+  if not ok_iter or not has_edge or not adj["nauvis"] then
+    return dists
+  end
+
+  dists["nauvis"] = 0
+  local visited = {}
+  while true do
+    local best_u = nil
+    local best_d = math.huge
+    for node, d in pairs(dists) do
+      if not visited[node] and d < best_d then
+        best_u = node
+        best_d = d
+      end
+    end
+    if not best_u then break end
+    visited[best_u] = true
+    local neighbors = adj[best_u]
+    if neighbors then
+      for nb, w in pairs(neighbors) do
+        local nd = best_d + w
+        if dists[nb] == nil or nd < dists[nb] then
+          dists[nb] = nd
+        end
+      end
+    end
+  end
+
+  local rounded = {}
+  for node, d in pairs(dists) do
+    rounded[node] = math.floor(d + 0.5)
+  end
+  return rounded
+end
+
+local function export_surface(surface, space_meta)
   local wmin, wmax, generated_chunks = compute_surface_bounds(surface)
   if not wmin then
     return nil
@@ -1706,7 +1903,46 @@ local function export_surface(surface)
     loc_name = surface.platform.name
   end
 
-  return {
+  local zone_type = nil
+  local delta_v = nil
+  local hierarchy_index = nil
+  local space_distance_km = nil
+
+  local se_meta = space_meta and space_meta.se or nil
+  if se_meta then
+    local z = se_meta.zones_by_surface[sidx]
+    if z then
+      zone_type = z.type
+      if z.hierarchy_index ~= nil then
+        hierarchy_index = z.hierarchy_index
+      end
+      if se_meta.nauvis_zone then
+        local dv = se_meta.compute_delta_v(se_meta.nauvis_zone, z)
+        if type(dv) == "number" and dv == dv and dv < math.huge then
+          delta_v = math.floor(dv + 0.5)
+        end
+      end
+    end
+    if not zone_type and se_meta.has_surface_type then
+      local ok_st, st = pcall(remote.call, "space-exploration", "get_surface_type", { surface_index = sidx })
+      if ok_st and type(st) == "string" then
+        zone_type = st
+      end
+    end
+  end
+
+  if is_planet and space_meta and space_meta.sa_distances then
+    local d_km = space_meta.sa_distances[surface.planet.name]
+    if type(d_km) == "number" then
+      space_distance_km = d_km
+    end
+  end
+
+  local is_internal = (zone_type == "starmap")
+    or (surface.name == "aai-signals")
+    or (string.match(surface.name, "^starmap%-") ~= nil)
+
+  local out_rec = {
     index = sidx,
     name = surface.name,
     localised_name = loc_name,
@@ -1726,6 +1962,12 @@ local function export_surface(surface)
     tile_chunk_count = tile_chunks_exported,
     wire_count = wire_count,
   }
+  if zone_type ~= nil then out_rec.zone_type = zone_type end
+  if delta_v ~= nil then out_rec.delta_v = delta_v end
+  if hierarchy_index ~= nil then out_rec.hierarchy_index = hierarchy_index end
+  if space_distance_km ~= nil then out_rec.space_distance_km = space_distance_km end
+  if is_internal then out_rec.is_internal = true end
+  return out_rec
 end
 
 local function run_export()
@@ -1750,9 +1992,14 @@ local function run_export()
     end
   end
 
+  local space_meta = {
+    se = collect_se_surface_metadata(),
+    sa_distances = collect_space_age_distances(),
+  }
+
   local surfaces_out = {}
   for _, surface in pairs(game.surfaces) do
-    local sinfo = export_surface(surface)
+    local sinfo = export_surface(surface, space_meta)
     if sinfo then
       surfaces_out[#surfaces_out + 1] = sinfo
     end

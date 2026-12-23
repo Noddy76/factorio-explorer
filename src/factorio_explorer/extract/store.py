@@ -15,7 +15,7 @@ from .db_builder import DB_SCHEMA_VERSION, build_sqlite_db
 from .factorio_runner import ExtractResult, run_unified_extract
 from .save_header import parse_save_header, resolve_mods
 
-EXPORTER_SCHEMA_VERSION = "5"
+EXPORTER_SCHEMA_VERSION = "6"
 
 
 def slugify_save(save_path: Path | str) -> str:

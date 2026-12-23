@@ -32,6 +32,18 @@ _PREFERRED_RAW_ORDER: tuple[str, ...] = (
     "item:raw-borax",
     "item:salt",
     "fluid:crude-oil",
+    "item:kr-rare-metal-ore",
+    "item:kr-imersite",
+    "fluid:kr-mineral-water",
+    "item:se-vulcanite",
+    "item:se-cryonite",
+    "item:se-beryllium-ore",
+    "item:se-holmium-ore",
+    "item:se-iridium-ore",
+    "item:se-vitamelange",
+    "item:se-naquium-ore",
+    "item:se-methane-ice",
+    "item:se-water-ice",
 )
 
 _PREFERRED_CHEMICAL_FUELS: tuple[str, ...] = (
@@ -39,9 +51,13 @@ _PREFERRED_CHEMICAL_FUELS: tuple[str, ...] = (
     "coal-dust",
     "coal",
     "coke",
+    "kr-coke",
     "crushed-coal",
     "coarse-coal",
     "coal-briquette",
+    "solid-fuel",
+    "se-vulcanite-block",
+    "rocket-fuel",
 )
 
 
@@ -381,6 +397,7 @@ def export_recipes_payloads(
                 "n": r["name"],
                 "l": r["localized_name"],
                 "pc": r["primary_category"],
+                "sg": r["subgroup"],
                 "cats": r_cats.get(r["name"], [r["primary_category"]]),
                 "t": float(r["energy_required"]),
                 "ap": int(r["allow_productivity"]),
@@ -430,30 +447,70 @@ def export_recipes_payloads(
             if f"{r['item_kind']}:{r['item_name']}" in items_out
         }
         pref_rank = {k: idx for idx, k in enumerate(_PREFERRED_RAW_ORDER)}
-        raw_resources = sorted(
-            raw_set,
-            key=lambda k: (pref_rank.get(k, 999), items_out[k]["l"].lower()),
-        )
 
-        # 8. Chemical fuels
+        def _raw_sort_key(k: str) -> tuple[int, int, str]:
+            if k in pref_rank:
+                return (0, pref_rank[k], items_out[k]["l"].lower())
+            name = items_out[k]["n"]
+            if name == "se-core-fragment-omni":
+                return (2, 0, items_out[k]["l"].lower())
+            if name.startswith("se-core-fragment-"):
+                return (2, 1, items_out[k]["l"].lower())
+            return (1, 0, items_out[k]["l"].lower())
+
+        raw_resources = sorted(raw_set, key=_raw_sort_key)
+
+        # 8. Chemical fuels (curated order first, then any additional non-hidden, non-placeable chemical fuels)
         fuels_out: list[dict[str, Any]] = []
+        seen_fuels: set[str] = set()
+
+        def _append_fuel(row: sqlite3.Row) -> None:
+            fname = row["name"]
+            if fname in seen_fuels or not row["fuel_value_j"] or float(row["fuel_value_j"]) <= 0:
+                return
+            seen_fuels.add(fname)
+            burnt = items_by_name_item.get(row["burnt_result"]) if row["burnt_result"] else None
+            fuel_icon = icons.register_raw_rel(row["icon_path"])
+            if burnt and burnt["icon_path"]:
+                icons.register_raw_rel(burnt["icon_path"])
+            fuels_out.append(
+                {
+                    "n": fname,
+                    "l": row["localized_name"],
+                    "mj": float(row["fuel_value_j"]) / 1e6,
+                    "br": row["burnt_result"],
+                    "bl": burnt["localized_name"] if burnt else row["burnt_result"],
+                    "i": fuel_icon,
+                }
+            )
+
         for fname in _PREFERRED_CHEMICAL_FUELS:
             row = items_by_name_item.get(fname)
-            if row and row["fuel_value_j"]:
-                burnt = items_by_name_item.get(row["burnt_result"]) if row["burnt_result"] else None
-                fuel_icon = icons.register_raw_rel(row["icon_path"])
-                if burnt and burnt["icon_path"]:
-                    icons.register_raw_rel(burnt["icon_path"])
-                fuels_out.append(
-                    {
-                        "n": row["name"],
-                        "l": row["localized_name"],
-                        "mj": float(row["fuel_value_j"]) / 1e6,
-                        "br": row["burnt_result"],
-                        "bl": burnt["localized_name"] if burnt else row["burnt_result"],
-                        "i": fuel_icon,
-                    }
+            if row and not row["hidden"]:
+                _append_fuel(row)
+
+        extra_chem_fuels = [
+            row
+            for row in items_by_name_item.values()
+            if row["name"] not in seen_fuels
+            and not row["hidden"]
+            and row["fuel_value_j"]
+            and float(row["fuel_value_j"]) > 0
+            and not row["place_result"]
+            and (
+                row["fuel_category"] == "chemical"
+                or (
+                    has_fuel_cats
+                    and row["fuel_categories_json"]
+                    and "chemical" in json.loads(row["fuel_categories_json"])
                 )
+            )
+        ]
+        extra_chem_fuels.sort(key=lambda r: (float(r["fuel_value_j"]), r["localized_name"].lower()))
+        for row in extra_chem_fuels:
+            if len(fuels_out) >= 16:
+                break
+            _append_fuel(row)
 
         # 9. Save overview & force state
         fname = meta.get("default_force", "player")

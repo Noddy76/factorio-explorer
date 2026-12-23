@@ -801,14 +801,24 @@ const SHELL = initAppShell(APP_CONFIG);
 
   // --- Reachability & Suggestions ---
   function rankSuggestedTargets(inputKey, reachableKeys) {
-    const inStem = (PROTO.items[inputKey]?.n || "").replace(/^ore-|-ore$|^raw-/g, "");
+    const rawName = PROTO.items[inputKey]?.n || "";
+    const inStem = rawName
+      .replace(/^se-core-fragment-/, "")
+      .replace(/^(kr-|se-)/, "")
+      .replace(/^ore-|-ore$|^raw-/g, "");
+    const safeStem = inStem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const priorityPatterns = [
-      new RegExp(`^${inStem}(-plate)?$`),
-      /-plate$/,
-      /^(coal|coke|glass|steel-plate|stone-brick|sand|gravel|iron-gear-wheel|electronic-circuit|tar|coal-gas|syngas|fuelrod-mk01|chromium)$/,
+      ...(safeStem
+        ? [
+            new RegExp(`^(kr-|se-)?${safeStem}(-ore|-plate|-ingot|-block|-rod|-powder|-crystal|-spice|-extract)?$`),
+          ]
+        : []),
+      /-(plate|ingot)$/,
+      /-(block|rod|powder|crystal|spice|extract)$/,
+      /^(kr-|se-)?(coal|coke|glass|silicon|rare-metals|steel-plate|stone-brick|sand|gravel|iron-gear-wheel|electronic-circuit|tar|coal-gas|syngas|fuelrod-mk01|chromium|pyroflux|methane-gas)$/,
     ];
-    return [...reachableKeys]
-      .sort((a, b) => {
+    return reachableKeys
+      .toSorted((a, b) => {
         const na = PROTO.items[a].n;
         const nb = PROTO.items[b].n;
         const ra = priorityPatterns.findIndex((re) => re.test(na));

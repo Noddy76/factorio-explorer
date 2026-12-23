@@ -3,9 +3,17 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
-from factorio_explorer.map.world_compiler import compile_world
+import pytest
+
+from factorio_explorer.map.world_compiler import (
+    classify_surface_metadata,
+    compile_world,
+    sort_surfaces_manifest,
+)
 
 
 def test_compile_multi_surface_world_and_connectivity(tmp_path: Path) -> None:
@@ -1186,6 +1194,120 @@ def test_compile_inserter_belt_drop_lane_offsets(tmp_path: Path) -> None:
 
     # 1x2 Loader: S-moving, flipped -> East lane (48.5 + 0.234 = 48.734)
     assert by_u[17][6]["ins"] == [48.5, 1.5, 48.5, 3.7, 48.734, 3.7]
+
+
+def test_surface_classification_and_delta_v_sorting() -> None:
+    # Space Exploration mix with explicit delta_v, spaceships, vaults, and internal surfaces
+    se_raw = [
+        {"index": 11, "name": "starmap-1", "localised_name": "starmap-1", "zone_type": "starmap", "is_internal": True},
+        {"index": 24, "name": "spaceship-17", "localised_name": "spaceship-17", "zone_type": "spaceship"},
+        {"index": 15, "name": "Vault 1252.5", "localised_name": "Vault 1252.5", "zone_type": "vault"},
+        {"index": 9, "name": "Shennong", "localised_name": "Shennong", "zone_type": "planet", "delta_v": 4500, "hierarchy_index": 20},
+        {"index": 2, "name": "aai-signals", "localised_name": "aai-signals"},
+        {"index": 3, "name": "Nauvis Orbit", "localised_name": "Nauvis Orbit", "zone_type": "orbit", "delta_v": 100, "hierarchy_index": 2},
+        {"index": 10, "name": "spaceship-5", "localised_name": "spaceship-5", "zone_type": "spaceship"},
+        {"index": 6, "name": "Eshu", "localised_name": "Eshu", "zone_type": "moon", "delta_v": 1200, "hierarchy_index": 5},
+        {"index": 116, "name": "Vault 879.32", "localised_name": "Vault 879.32", "zone_type": "vault"},
+        {"index": 1, "name": "nauvis", "localised_name": "nauvis", "is_planet": True, "zone_type": "planet", "delta_v": 0, "hierarchy_index": 1},
+    ]
+    enriched = [{**s, **classify_surface_metadata(s)} for s in se_raw]
+    ordered = sort_surfaces_manifest(enriched)
+    assert [s["name"] for s in ordered] == [
+        "nauvis",
+        "Nauvis Orbit",
+        "Eshu",
+        "Shennong",
+        "spaceship-5",
+        "spaceship-17",
+        "Vault 879.32",
+        "Vault 1252.5",
+        "aai-signals",
+        "starmap-1",
+    ]
+    assert [s["is_internal"] for s in ordered[-2:]] == [True, True]
+    assert all(not s["is_internal"] for s in ordered[:-2])
+
+    # Legacy export without delta_v falls back to Nauvis first, then alphabetical, then natural spaceships/vaults
+    legacy_raw = [
+        {"index": 4, "name": "Shennong", "localised_name": "Shennong"},
+        {"index": 2, "name": "starmap-2", "localised_name": "starmap-2"},
+        {"index": 3, "name": "Arkoth Orbit", "localised_name": "Arkoth Orbit"},
+        {"index": 5, "name": "Arkoth", "localised_name": "Arkoth"},
+        {"index": 1, "name": "nauvis", "localised_name": "nauvis", "is_planet": True},
+        {"index": 9, "name": "spaceship-13", "localised_name": "spaceship-13"},
+        {"index": 8, "name": "spaceship-4", "localised_name": "spaceship-4"},
+    ]
+    legacy_ordered = sort_surfaces_manifest([{**s, **classify_surface_metadata(s)} for s in legacy_raw])
+    assert [s["name"] for s in legacy_ordered] == [
+        "nauvis",
+        "Arkoth",
+        "Arkoth Orbit",
+        "Shennong",
+        "spaceship-4",
+        "spaceship-13",
+        "starmap-2",
+    ]
+
+    # Space Age distance_km ordering + space platforms group
+    sa_raw = [
+        {"index": 5, "name": "aquilo", "localised_name": "Aquilo", "is_planet": True, "space_distance_km": 45000},
+        {"index": 4, "name": "platform-2", "localised_name": "Hauler 10", "is_space_platform": True},
+        {"index": 2, "name": "vulcanus", "localised_name": "Vulcanus", "is_planet": True, "space_distance_km": 15000},
+        {"index": 3, "name": "platform-1", "localised_name": "Hauler 2", "is_space_platform": True},
+        {"index": 1, "name": "nauvis", "localised_name": "Nauvis", "is_planet": True, "space_distance_km": 0},
+    ]
+    sa_ordered = sort_surfaces_manifest([{**s, **classify_surface_metadata(s)} for s in sa_raw])
+    assert [s["name"] for s in sa_ordered] == ["nauvis", "vulcanus", "aquilo", "platform-1", "platform-2"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required")
+def test_map_app_surface_selector_grouping_js(tmp_path: Path) -> None:
+    map_app_js = Path(__file__).resolve().parents[1] / "src" / "factorio_explorer" / "web" / "map" / "app.js"
+    runner = tmp_path / "test_surface_selector.mjs"
+    runner.write_text(
+        f"""
+import assert from "node:assert/strict";
+import {{ organizeSurfacesForSelector, formatSurfaceOptionLabel }} from {json.dumps(map_app_js.as_uri())};
+
+const seSurfaces = [
+  {{ index: 2, name: "aai-signals", localised_name: "aai-signals" }},
+  {{ index: 5, name: "starmap-2", localised_name: "starmap-2" }},
+  {{ index: 24, name: "spaceship-17", localised_name: "spaceship-17" }},
+  {{ index: 10, name: "spaceship-5", localised_name: "spaceship-5" }},
+  {{ index: 15, name: "Vault 1252.5", localised_name: "Vault 1252.5" }},
+  {{ index: 116, name: "Vault 879.32", localised_name: "Vault 879.32" }},
+  {{ index: 9, name: "Shennong", localised_name: "Shennong", delta_v: 4500 }},
+  {{ index: 3, name: "Nauvis Orbit", localised_name: "Nauvis Orbit", delta_v: 100 }},
+  {{ index: 1, name: "nauvis", localised_name: "nauvis", is_planet: true, delta_v: 0 }},
+];
+
+const res = organizeSurfacesForSelector(seSurfaces);
+assert.deepEqual(
+  res.visibleSurfaces.map((s) => s.name),
+  ["nauvis", "Nauvis Orbit", "Shennong", "spaceship-5", "spaceship-17", "Vault 879.32", "Vault 1252.5"],
+);
+assert.deepEqual(res.groups.map((g) => g.label), ["Planets & Zones", "Spaceships", "Vaults"]);
+assert.equal(formatSurfaceOptionLabel(res.groups[0].items[0].surface, res.groups[0].items[0].meta, true), "nauvis");
+assert.equal(formatSurfaceOptionLabel(res.groups[0].items[1].surface, res.groups[0].items[1].meta, true), "Nauvis Orbit (100 Δv)");
+assert.equal(formatSurfaceOptionLabel(res.groups[0].items[2].surface, res.groups[0].items[2].meta, true), "Shennong (4,500 Δv)");
+
+// Space Age platforms get Space Platforms group label and km suffix
+const saRes = organizeSurfacesForSelector([
+  {{ index: 3, name: "platform-1", localised_name: "Cargo 1", is_space_platform: true }},
+  {{ index: 2, name: "vulcanus", localised_name: "Vulcanus", is_planet: true, space_distance_km: 15000 }},
+  {{ index: 1, name: "nauvis", localised_name: "Nauvis", is_planet: true, space_distance_km: 0 }},
+]);
+assert.deepEqual(saRes.groups.map((g) => g.label), ["Planets & Zones", "Space Platforms"]);
+assert.equal(formatSurfaceOptionLabel(saRes.groups[0].items[1].surface, saRes.groups[0].items[1].meta, true), "Vulcanus (15,000 km)");
+
+console.log("MAP_SURFACE_SELECTOR_OK");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(["node", str(runner)], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"Map surface selector JS test failed:\nSTDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}"
+    assert "MAP_SURFACE_SELECTOR_OK" in proc.stdout
+
 
 
 

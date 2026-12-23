@@ -1,6 +1,6 @@
 [project]
 name = "factorio-explorer"
-version = "0.1.0"
+version = "0.2.0"
 description = "Generate a fast static web explorer (Factory Map, Flow Builder, Tech Tree, Factoriopedia) from any Factorio 2.1+ save."
 readme = "README.md"
 license = "Apache-2.0"

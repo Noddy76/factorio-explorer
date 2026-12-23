@@ -29,6 +29,19 @@
     padding-inline: 8px;
     font-size: 13px;
     min-block-size: 32px;
+    max-inline-size: 280px;
+  }
+
+  .surface-select optgroup {
+    background: var(--surface-1);
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+
+  .surface-select option {
+    background: var(--surface-2);
+    color: var(--text);
+    font-weight: 400;
   }
 
   /* --- Global Search --- */
