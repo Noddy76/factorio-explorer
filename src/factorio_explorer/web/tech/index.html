@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Tech Tree — Factorio Explorer</title>
+  <link rel="icon" type="image/svg+xml" href="__FAVICON__">
+  <script>
+    try {
+      var s = localStorage.getItem("factorio-explorer-theme");
+      if (s === "dark" || s === "light") document.querySelector('meta[name="color-scheme"]').content = s;
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="__SHELL_CSS__">
+  <link rel="stylesheet" href="__APP_CSS__">
+  __HEAD_PRELOADS__
+</head>
+<body class="tech-page">
+  <a href="#tech-canvas-stage" class="skip-link visually-hidden">Skip to tech tree</a>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="brand-link" href="__HOME_URL__">
+        <img class="brand-mark" src="__FAVICON__" alt="" width="22" height="22">
+        <h1 class="brand-title">Factorio Explorer</h1>
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Site sections">__SITE_NAV_HTML__</nav>
+      <span class="meta-pill" id="save-meta">Loading save…</span>
+    </div>
+
+    <div class="topbar-right">
+      <div class="view-toolbar" id="view-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Tech tree view options" aria-controls="tech-canvas-stage">
+        <div role="group" aria-label="Layout" class="toolbar-group">
+          <button type="button" class="ctrl-btn" id="catalog-toggle" aria-pressed="true" aria-controls="catalog-pane" title="Toggle technology catalog sidebar">Catalog</button>
+          <button type="button" class="ctrl-btn" id="dir-toggle" title="Switch layout direction between Left-to-Right and Top-to-Bottom">→ LR</button>
+          <button type="button" class="ctrl-btn" id="simplify-toggle" aria-pressed="true" title="Hide redundant transitive prerequisite edges in full tree view">Clean edges</button>
+        </div>
+        <span role="separator" aria-orientation="vertical" class="tb-sep"></span>
+        <div role="group" aria-label="Focus" class="toolbar-group">
+          <button type="button" class="ctrl-btn" id="focus-active-btn" aria-label="Jump to current research" title="Select and center on current research">Active</button>
+          <button type="button" class="ctrl-btn" id="chain-mode-btn" aria-pressed="false" aria-disabled="true" title="Isolate selected technology's prerequisite research chain (C)">Isolate Chain</button>
+        </div>
+      </div>
+
+      <button type="button" class="ctrl-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle light/dark theme">Theme</button>
+    </div>
+  </header>
+
+  <section class="research-strip" id="research-strip" aria-label="Live research status and queue">
+    <div class="strip-active" id="strip-active">
+      <span class="strip-label">Now Researching</span>
+      <span class="muted">Loading…</span>
+    </div>
+    <div class="strip-divider" aria-hidden="true"></div>
+    <div class="strip-queue" id="strip-queue">
+      <span class="strip-label">Research Queue</span>
+      <span class="muted">—</span>
+    </div>
+    <div class="strip-summary" id="strip-summary"></div>
+  </section>
+
+  <div class="workspace" id="tech-root">
+    <aside class="catalog-pane" id="catalog-pane" aria-label="Technology catalog and filters">
+      <div class="catalog-controls">
+        <search class="search-wrap">
+          <label class="visually-hidden" for="tech-search">Search technologies, unlocked recipes, items, or bonuses</label>
+          <input
+            type="search"
+            id="tech-search"
+            class="search-input"
+            placeholder="Search techs, recipes, items… (/)"
+            autocomplete="off"
+          >
+          <button type="button" id="tech-search-clear" class="clear-btn" aria-label="Clear search" hidden>×</button>
+        </search>
+
+        <div class="status-filter-bar" id="status-filter-bar" role="toolbar" focusgroup="toolbar wrap" aria-label="Filter by research status" aria-controls="catalog-list">
+          <button type="button" class="filter-chip" data-status="all" aria-pressed="true">All</button>
+          <button type="button" class="filter-chip" data-status="active_queued" aria-pressed="false">Active &amp; Queued</button>
+          <button type="button" class="filter-chip" data-status="available" aria-pressed="false">Available</button>
+          <button type="button" class="filter-chip" data-status="locked" aria-pressed="false">Locked</button>
+          <button type="button" class="filter-chip" data-status="researched" aria-pressed="false">Researched</button>
+        </div>
+
+        <div class="pack-filter-wrap" id="pack-filter-wrap" hidden>
+          <div class="pack-filter-head">
+            <span class="filter-label">Science packs</span>
+            <button type="button" class="link-btn" id="pack-filter-clear" hidden>Clear</button>
+          </div>
+          <div class="pack-filter-row" id="pack-filter-row" role="group" aria-label="Filter by required science pack"></div>
+        </div>
+
+        <div class="catalog-count-row">
+          <span id="catalog-count" class="muted">0 technologies</span>
+        </div>
+      </div>
+
+      <ul class="catalog-list" id="catalog-list"></ul>
+    </aside>
+
+    <main class="stage-pane" id="tech-canvas-stage" tabindex="-1" aria-label="Interactive technology tree graph">
+      <div class="chain-banner" id="chain-banner" hidden>
+        <div class="chain-banner-main">
+          <span class="chain-banner-badge">Research Chain View</span>
+          <strong id="chain-banner-title"></strong>
+          <span id="chain-banner-meta" class="muted"></span>
+        </div>
+        <div class="chain-banner-actions">
+          <label class="chain-check">
+            <input type="checkbox" id="chain-include-researched">
+            <span>Include researched</span>
+          </label>
+          <button type="button" class="ctrl-btn" id="chain-exit-btn">← Full Tree</button>
+        </div>
+      </div>
+
+      <div class="viewport" id="graph-viewport" role="region" aria-label="Technology graph canvas. Drag to pan, scroll to zoom, click any technology card to inspect its research chain.">
+        <canvas id="tech-canvas" class="stage-canvas" tabindex="0" aria-label="Interactive technology tree canvas. Drag to pan, scroll to zoom, use arrow keys to navigate technologies, click to inspect."></canvas>
+        <canvas id="tech-overlay" class="stage-canvas stage-overlay" aria-hidden="true"></canvas>
+      </div>
+
+      <div class="stage-hud-bottom">
+        <div class="legend-card" aria-label="Technology status legend">
+          <span class="legend-item"><span class="legend-swatch active"></span>▶ Active</span>
+          <span class="legend-item"><span class="legend-swatch queued"></span>⏱ Queued</span>
+          <span class="legend-item"><span class="legend-swatch available"></span>○ Available</span>
+          <span class="legend-item"><span class="legend-swatch locked"></span>🔒 Locked</span>
+          <span class="legend-item"><span class="legend-swatch researched"></span>✓ Researched</span>
+        </div>
+
+        <div class="zoom-card" id="zoom-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Graph zoom controls" aria-controls="graph-viewport">
+          <button type="button" id="zoom-out" class="ctrl-btn" aria-label="Zoom out" title="Zoom out (-)">−</button>
+          <span id="zoom-label" class="mono zoom-label">100%</span>
+          <button type="button" id="zoom-in" class="ctrl-btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button type="button" id="zoom-fit" class="ctrl-btn" title="Fit visible graph to screen (F)">Fit</button>
+        </div>
+      </div>
+
+      <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-card">
+          <div class="spinner" aria-hidden="true"></div>
+          <p id="loading-text">Loading technology tree…</p>
+        </div>
+      </div>
+    </main>
+
+    <aside class="inspector-pane" id="inspector-pane" aria-label="Selected technology and research chain inspector" hidden>
+      <div class="inspector-inner" id="inspector-content"></div>
+    </aside>
+  </div>
+
+  <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+
+  <script id="app-config" type="application/json">__APP_CONFIG_JSON__</script>
+  <script type="module" src="__APP_JS__"></script>
+</body>
+</html>

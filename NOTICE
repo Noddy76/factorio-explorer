@@ -1,0 +1,18 @@
+Factorio Explorer
+Copyright 2026 Factorio Explorer Contributors
+
+This product includes software developed by the Factorio Explorer project
+and bundles the following third-party open-source browser libraries under
+`src/factorio_explorer/web/shared/vendor/`:
+
+---------------------------------------------------------------------------
+highs (highs.js, highs.wasm) — version 1.15.4
+License: MIT License
+Source: https://github.com/ERGO-Code/HiGHS / https://www.npmjs.com/package/highs
+Copyright (c) HiGHS Contributors
+---------------------------------------------------------------------------
+@dagrejs/dagre (dagre.min.js) — version 1.1.8
+License: MIT License
+Source: https://github.com/dagrejs/dagre
+Copyright (c) 2012-2014 Chris Pettitt and Dagre Contributors
+---------------------------------------------------------------------------

@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Flow Builder — Factorio Explorer</title>
+  <link rel="icon" type="image/svg+xml" href="__FAVICON__">
+  <script>
+    try {
+      var s = localStorage.getItem("factorio-explorer-theme");
+      if (s === "dark" || s === "light") document.querySelector('meta[name="color-scheme"]').content = s;
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="__SHELL_CSS__">
+  <link rel="stylesheet" href="__APP_CSS__">
+</head>
+<body class="builder-page">
+  <a href="#starter-pane" class="skip-link visually-hidden">Skip to flow builder</a>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="brand-link" href="__HOME_URL__">
+        <img class="brand-mark" src="__FAVICON__" alt="" width="22" height="22">
+        <h1 class="brand-title">Factorio Explorer</h1>
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Site sections">__SITE_NAV_HTML__</nav>
+      <button type="button" class="ctrl-btn" id="home-btn" title="Back to flow starter" hidden>← Starter</button>
+      <span class="meta-pill" id="save-meta">Loading save…</span>
+    </div>
+
+    <div class="flow-pickers" id="topbar-pickers" hidden>
+      <button type="button" class="ctrl-btn mode-pill-btn" id="ws-mode-toggle" title="Switch between Input-first and Target-first Flow Builder modes">Input →</button>
+
+      <div class="picker-wrap" id="top-input-picker">
+        <label class="sr-only" for="top-input-search">Input item or fluid</label>
+        <div class="picker-input-box">
+          <img class="picker-selected-icon" id="top-input-icon" alt="" width="20" height="20" hidden>
+          <input type="text" id="top-input-search" class="picker-input" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Input…" aria-label="Input item or fluid">
+        </div>
+        <div class="picker-menu" id="top-input-menu" role="listbox" hidden></div>
+      </div>
+
+      <div class="rate-control" id="top-input-rate-control" aria-label="Input rate">
+        <input type="number" id="rate-input" min="0.01" step="any" value="60" aria-label="Input rate per second">
+        <span class="meta-tag" id="rate-unit-suffix">/s</span>
+        <button type="button" class="rate-preset" data-rate="15" aria-pressed="false">15</button>
+        <button type="button" class="rate-preset" data-rate="30" aria-pressed="false">30</button>
+        <button type="button" class="rate-preset" data-rate="45" aria-pressed="false">45</button>
+        <button type="button" class="rate-preset" data-rate="60" aria-pressed="false">60</button>
+      </div>
+
+      <span class="picker-arrow" id="top-picker-arrow" aria-hidden="true">→</span>
+
+      <div class="picker-wrap" id="top-target-picker">
+        <label class="sr-only" for="top-target-search">Desired output</label>
+        <div class="picker-input-box">
+          <img class="picker-selected-icon" id="top-target-icon" alt="" width="20" height="20" hidden>
+          <input type="text" id="top-target-search" class="picker-input" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Target output…" aria-label="Desired output">
+        </div>
+        <div class="picker-menu" id="top-target-menu" role="listbox" hidden></div>
+      </div>
+
+      <div class="rate-control" id="top-target-rate-control" aria-label="Target output rate" hidden>
+        <input type="number" id="target-rate-input" min="0.01" step="any" value="10" aria-label="Target output rate per second">
+        <span class="meta-tag" id="target-rate-unit-suffix">/s</span>
+        <button type="button" class="rate-preset target-rate-preset" data-target-rate="1" aria-pressed="false">1</button>
+        <button type="button" class="rate-preset target-rate-preset" data-target-rate="5" aria-pressed="false">5</button>
+        <button type="button" class="rate-preset target-rate-preset" data-target-rate="15" aria-pressed="false">15</button>
+        <button type="button" class="rate-preset target-rate-preset" data-target-rate="30" aria-pressed="false">30</button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="toolbar-group">
+        <search class="search-box" id="graph-search-box" hidden>
+          <input type="search" id="item-search" list="item-datalist" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Trace item or recipe…" aria-label="Trace item or recipe">
+          <datalist id="item-datalist"></datalist>
+          <button type="button" class="clear-btn" id="clear-search" aria-label="Clear filter">×</button>
+        </search>
+        <button type="button" class="ctrl-btn" id="imports-focus-btn" title="Jump to Imports &amp; Local Crafting checklist" hidden>Imports (0)</button>
+        <button type="button" class="ctrl-btn" id="unit-toggle" aria-pressed="false" hidden>Rate: /s</button>
+        <button type="button" class="ctrl-btn" id="ceil-toggle" aria-pressed="false" hidden>Exact ×</button>
+        <button type="button" class="ctrl-btn" id="compare-btn" hidden>Compare Stages</button>
+        <button type="button" class="ctrl-btn" id="advanced-btn" aria-expanded="false" aria-controls="advanced-drawer" hidden>Advanced ▾</button>
+        <button type="button" class="ctrl-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle light/dark theme">Theme</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="subbar" id="subbar" hidden>
+    <nav class="stage-tabs" id="stage-tabs" aria-label="Technology stages and tiers"></nav>
+    <div class="subbar-right">
+      <button type="button" class="ctrl-btn bp-toggle-btn" id="blueprint-toggle-btn" aria-expanded="false" aria-controls="blueprint-card" title="Expand example Split-Bus blueprint layout (Current Save Tech only)">Example Blueprint</button>
+      <span class="solve-badge" id="solve-status">Ready</span>
+      <button type="button" class="ctrl-btn danger-outline" id="reset-overrides-btn" hidden>Reset Overrides</button>
+    </div>
+  </div>
+
+  <section class="advanced-drawer" id="advanced-drawer" aria-label="Advanced solver options" hidden>
+    <div class="adv-grid">
+      <div class="adv-col">
+        <h3>Machine Selection</h3>
+        <label class="adv-check">
+          <input type="checkbox" id="prefer-electric-chk" checked>
+          <span>Prefer electric machines over faster burner furnaces</span>
+        </label>
+        <p class="adv-help">Per-recipe machine, module, and beacon overrides can be configured by clicking any recipe card and expanding its <strong>Advanced</strong> section in the inspector.</p>
+      </div>
+
+      <div class="adv-col">
+        <h3>What-If Technologies</h3>
+        <div class="adv-tech-search-row">
+          <input type="search" id="whatif-tech-search" placeholder="Search locked technologies…" aria-label="Search locked technologies">
+          <button type="button" class="ctrl-btn" id="clear-whatif-btn" hidden>Clear</button>
+        </div>
+        <div class="adv-tech-list" id="whatif-tech-list"></div>
+      </div>
+
+      <div class="adv-col">
+        <h3>Active Overrides</h3>
+        <div class="override-chips" id="override-chips">
+          <span class="li-sub">No active overrides.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="starter-pane" id="starter-pane" tabindex="-1" aria-label="Build a new production flow">
+    <section class="starter-hero">
+      <div class="starter-hero-head">
+        <div>
+          <h2>Interactive Production Flow Builder</h2>
+          <p class="starter-lead">Plan supply-driven chains from a raw input or demand-driven subfactories for any target output. HiGHS solves the optimal flow directly in your browser using your live save's unlocked tech.</p>
+        </div>
+        <a class="research-box" id="starter-research-box" href="__TECH_URL__" title="Inspect current research in Tech Tree" hidden>
+          <div class="research-label">Current Research →</div>
+          <div class="research-name">
+            <span id="starter-research-name">—</span>
+            <span id="starter-research-pct">0%</span>
+          </div>
+          <progress class="research-bar" id="starter-research-bar" value="0" max="100"></progress>
+        </a>
+      </div>
+      <div class="hero-stats" id="starter-stats"></div>
+    </section>
+
+    <section class="starter-card" aria-label="Configure production flow">
+      <div class="resume-row" id="resume-row" hidden>
+        <span class="li-sub">Previous session:</span>
+        <button type="button" class="ctrl-btn accent-btn" id="resume-btn">Resume last flow</button>
+      </div>
+
+      <div class="mode-tabs" id="starter-mode-tabs">
+        <div class="mode-tablist" id="starter-mode-tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Flow Builder planning mode">
+          <button type="button" class="mode-tab" id="tab-mode-input" role="tab" aria-selected="true" focusgroupstart>From Input → Target</button>
+          <button type="button" class="mode-tab" id="tab-mode-target" role="tab" aria-selected="false">For Target ← Imports</button>
+        </div>
+
+        <div id="panel-mode-input" role="tabpanel" aria-labelledby="tab-mode-input">
+          <div class="starter-panel-inner">
+            <div class="starter-section">
+              <div class="starter-label">1. Quick-pick a raw input (or search any item / fluid below)</div>
+              <div class="raw-chips" id="raw-chips"></div>
+            </div>
+
+            <div class="starter-form-grid">
+              <div class="starter-field">
+                <label class="starter-label" for="starter-input-search">Input Item / Fluid</label>
+                <div class="picker-wrap picker-lg" id="starter-input-picker">
+                  <div class="picker-input-box">
+                    <img class="picker-selected-icon" id="starter-input-icon" alt="" width="24" height="24" hidden>
+                    <input type="text" id="starter-input-search" class="picker-input" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Search any item or fluid (e.g. Iron ore, Raw coal, Stone)…">
+                  </div>
+                  <div class="picker-menu" id="starter-input-menu" role="listbox" hidden></div>
+                </div>
+              </div>
+
+              <div class="starter-field starter-rate-field">
+                <label class="starter-label" for="starter-rate-input">Input Rate (/s)</label>
+                <input type="number" id="starter-rate-input" class="starter-rate-num" min="0.01" step="any" value="60">
+              </div>
+
+              <div class="starter-field">
+                <label class="starter-label" for="starter-target-search">Desired Output <span class="li-sub" id="starter-reachable-count"></span></label>
+                <div class="picker-wrap picker-lg" id="starter-target-picker">
+                  <div class="picker-input-box">
+                    <img class="picker-selected-icon" id="starter-target-icon" alt="" width="24" height="24" hidden>
+                    <input type="text" id="starter-target-search" class="picker-input" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Pick an input first to filter reachable outputs…" disabled>
+                  </div>
+                  <div class="picker-menu" id="starter-target-menu" role="listbox" hidden></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="starter-section" id="starter-suggestions-wrap" hidden>
+              <div class="starter-label">Suggested reachable outputs for <strong id="starter-suggestions-for"></strong></div>
+              <div class="raw-chips" id="starter-target-chips"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="panel-mode-target" role="tabpanel" aria-labelledby="tab-mode-target" hidden>
+          <div class="starter-panel-inner">
+            <div class="starter-section">
+              <div class="starter-label">1. Quick-pick a target output (science packs, circuits, plates &amp; unlocked intermediates)</div>
+              <div class="raw-chips" id="target-quick-chips"></div>
+            </div>
+
+            <div class="starter-target-grid">
+              <div class="starter-field">
+                <label class="starter-label" for="starter-tmode-target-search">Desired Output <span class="li-sub" id="starter-craftable-count"></span></label>
+                <div class="picker-wrap picker-lg" id="starter-tmode-target-picker">
+                  <div class="picker-input-box">
+                    <img class="picker-selected-icon" id="starter-tmode-target-icon" alt="" width="24" height="24" hidden>
+                    <input type="text" id="starter-tmode-target-search" class="picker-input" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Search any craftable item or fluid (e.g. Electronic circuit, Automation science pack)…">
+                  </div>
+                  <div class="picker-menu" id="starter-tmode-target-menu" role="listbox" hidden></div>
+                </div>
+              </div>
+
+              <div class="starter-field starter-rate-field">
+                <label class="starter-label" for="starter-tmode-rate-input">Target Rate (/s)</label>
+                <input type="number" id="starter-tmode-rate-input" class="starter-rate-num" min="0.01" step="any" value="10">
+              </div>
+            </div>
+
+            <div class="starter-imports-panel" id="starter-imports-panel" hidden>
+              <div class="imports-panel-head">
+                <div>
+                  <h3 class="imports-panel-title">Imports &amp; Local Crafting</h3>
+                  <div class="li-sub" id="starter-imports-summary" role="status" aria-live="polite">Select a target to preview required imports.</div>
+                </div>
+                <button type="button" class="ctrl-btn btn-sm" id="starter-reset-direct-btn" hidden>Reset to direct</button>
+              </div>
+              <p class="imports-panel-hint">Checked items are imported externally. Uncheck any craftable import to expand its recipe locally and reveal its upstream ingredients.</p>
+              <div id="starter-imports-checklist"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="starter-actions">
+        <button type="button" class="ctrl-btn accent-btn btn-lg" id="starter-build-btn" disabled>Build Flow →</button>
+        <span class="li-sub" id="starter-status">Initializing solver…</span>
+      </div>
+    </section>
+  </main>
+
+  <div class="workspace" id="workspace" hidden>
+    <main class="canvas-pane" id="canvas-pane" aria-label="Interactive production flow graph">
+      <div class="flow-stage" id="flow-stage">
+        <div class="error-banner" id="error-banner" role="alert" hidden>
+          <div class="error-banner-msg" id="error-banner-msg"></div>
+          <div class="error-banner-actions" id="error-banner-actions"></div>
+        </div>
+
+        <div id="world">
+          <svg id="edges-layer" aria-hidden="true"></svg>
+          <div id="nodes-layer"></div>
+        </div>
+
+        <div class="canvas-hud-bottom">
+          <div class="legend-card" aria-label="Flow edge legend">
+            <span class="legend-item"><span class="legend-swatch primary"></span>Primary</span>
+            <span class="legend-item"><span class="legend-swatch recycled"></span>Recycled / Loop</span>
+            <span class="legend-item"><span class="legend-swatch reagent"></span>External Reagent</span>
+            <span class="legend-item"><span class="legend-swatch byproduct"></span>Exported Byproduct</span>
+            <span class="legend-item"><span class="legend-swatch power"></span>Power / Burn</span>
+            <span class="legend-item"><span class="legend-swatch void"></span>Void / Disposal</span>
+            <span class="legend-item"><span class="legend-swatch extracted"></span>Extracted Export</span>
+            <span class="legend-item"><span class="legend-swatch output"></span>Target Output</span>
+          </div>
+          <div class="zoom-card" aria-label="Canvas zoom controls">
+            <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+            <span class="zoom-pct" id="zoom-pct">100%</span>
+            <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="zoom-fit">Fit</button>
+            <button type="button" id="layout-dir-toggle" title="Toggle flow direction (Top-to-Bottom / Left-to-Right)">↓ TB</button>
+            <button type="button" id="layout-reset">Reset Layout</button>
+          </div>
+        </div>
+      </div>
+
+      <section class="blueprint-card" id="blueprint-card" aria-label="Example Split-Bus Blueprint" hidden>
+        <div class="bp-resize-handle" id="bp-resize-handle" role="separator" aria-orientation="horizontal" aria-label="Resize blueprint card" tabindex="0"></div>
+        <header class="bp-header">
+          <div class="bp-header-left">
+            <span class="bp-title">Example Blueprint</span>
+            <span class="bp-meta-pill" id="bp-stats-pill">—</span>
+            <button type="button" class="bp-verify-badge" id="bp-verify-badge" aria-expanded="false" aria-controls="bp-verifier-drawer" hidden>Verified</button>
+          </div>
+
+          <div class="bp-controls">
+            <div class="bp-seg" role="group" aria-label="Blueprint render style">
+              <button type="button" class="bp-seg-btn" id="bp-style-sprites" aria-pressed="true">Sprites</button>
+              <button type="button" class="bp-seg-btn" id="bp-style-schematic" aria-pressed="false">Schematic</button>
+            </div>
+
+            <div class="bp-layers" role="group" aria-label="Blueprint overlay layers">
+              <button type="button" class="bp-chip-btn" data-bp-layer="alt" aria-pressed="true" title="Toggle Alt-mode recipe &amp; item icons">Alt</button>
+              <button type="button" class="bp-chip-btn" data-bp-layer="flow" aria-pressed="true" title="Toggle item &amp; fluid flow color lanes">Flow</button>
+              <button type="button" class="bp-chip-btn" data-bp-layer="power" aria-pressed="false" title="Toggle electric pole supply grid">Power</button>
+              <button type="button" class="bp-chip-btn" data-bp-layer="inserters" aria-pressed="true" title="Toggle inserters">Inserters</button>
+              <button type="button" class="bp-chip-btn" data-bp-layer="labels" aria-pressed="true" title="Toggle strip &amp; I/O stub labels">Labels</button>
+            </div>
+
+            <div class="bp-tiers" id="bp-tiers">
+              <select id="bp-belt-tier" class="bp-tier-sel" aria-label="Belt tier" hidden></select>
+              <select id="bp-pipe-tier" class="bp-tier-sel" aria-label="Pipe tier" hidden></select>
+              <select id="bp-pole-tier" class="bp-tier-sel" aria-label="Electric pole tier" hidden></select>
+            </div>
+          </div>
+
+          <div class="bp-header-right">
+            <div class="bp-zoom-group" aria-label="Blueprint zoom controls">
+              <button type="button" id="bp-zoom-out" aria-label="Zoom out blueprint">−</button>
+              <span class="bp-zoom-pct" id="bp-zoom-pct">16 px</span>
+              <button type="button" id="bp-zoom-in" aria-label="Zoom in blueprint">+</button>
+              <button type="button" id="bp-zoom-fit" title="Fit entire blueprint in view">Fit</button>
+            </div>
+            <button type="button" class="ctrl-btn btn-sm" id="bp-maximize-btn" aria-pressed="false" title="Maximize blueprint card">Maximize</button>
+            <button type="button" class="ctrl-btn btn-sm bp-close-btn" id="bp-close-btn" aria-label="Close example blueprint">×</button>
+          </div>
+        </header>
+
+        <div class="bp-verifier-drawer" id="bp-verifier-drawer" hidden></div>
+
+        <div class="bp-body" id="bp-body">
+          <div class="bp-notice" id="bp-tech-notice" hidden>
+            <div class="bp-notice-card">
+              <h3>Current Save Tech Only</h3>
+              <p>Example Blueprints are generated for your save's Current Save Tech stage (with no alternate tech stage or what-if techs active).</p>
+              <button type="button" class="ctrl-btn accent-btn" id="bp-return-current-btn">Return to Current Save Tech</button>
+            </div>
+          </div>
+
+          <div class="bp-viewport" id="bp-viewport">
+            <canvas class="bp-canvas" id="bp-base-canvas"></canvas>
+            <canvas class="bp-canvas bp-overlay-canvas" id="bp-overlay-canvas"></canvas>
+            <div class="bp-trace-pill" id="bp-trace-pill" hidden>
+              <span id="bp-trace-label"></span>
+              <button type="button" id="bp-trace-clear" aria-label="Clear trace">×</button>
+            </div>
+            <div class="bp-tooltip" id="bp-tooltip" hidden></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="inspector" id="inspector" aria-label="Selection and factory summary"></aside>
+  </div>
+
+  <dialog class="compare-dialog" id="compare-dialog" closedby="any" aria-labelledby="compare-title">
+    <div class="dialog-head">
+      <h2 id="compare-title">Tech Stage Comparison</h2>
+      <form method="dialog">
+        <button type="submit" class="ctrl-btn">Close</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div tabindex="0" role="region" aria-labelledby="cmp-caption" class="table-wrapper">
+        <table class="cmp-table" id="compare-table">
+          <caption id="cmp-caption">All detected tech milestones evaluated at your selected input rate and overrides.</caption>
+          <thead id="compare-thead">
+            <tr>
+              <th scope="col">Stage / Tier</th>
+              <th scope="col">Target Output</th>
+              <th scope="col">Yield (Out/In)</th>
+              <th scope="col">Buildings</th>
+              <th scope="col">Electric</th>
+              <th scope="col">Burner Fuel</th>
+              <th scope="col">External Reagents</th>
+              <th scope="col">Exported Byproducts</th>
+              <th scope="col">Unlock Cost</th>
+            </tr>
+          </thead>
+          <tbody id="compare-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
+  <script id="app-config" type="application/json">__APP_CONFIG_JSON__</script>
+  <script src="__DAGRE_JS__" defer></script>
+  <script type="module" src="__APP_JS__"></script>
+</body>
+</html>

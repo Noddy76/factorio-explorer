@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Factory Map — Factorio Explorer</title>
+  <link rel="icon" type="image/svg+xml" href="__FAVICON__">
+  <script>
+    try {
+      var s = localStorage.getItem("factorio-explorer-theme");
+      if (s === "dark" || s === "light") document.querySelector('meta[name="color-scheme"]').content = s;
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="__SHELL_CSS__">
+  <link rel="stylesheet" href="__APP_CSS__">
+</head>
+<body class="map-page">
+  <a href="#map-stage" class="skip-link visually-hidden">Skip to factory map</a>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="brand-link" href="__HOME_URL__">
+        <img class="brand-mark" src="__FAVICON__" alt="" width="22" height="22">
+        <h1 class="brand-title">Factorio Explorer</h1>
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Site sections">__SITE_NAV_HTML__</nav>
+      <span class="meta-pill" id="save-meta">Loading map…</span>
+    </div>
+
+    <div class="topbar-center">
+      <div class="surface-wrap" id="surface-wrap" hidden>
+        <label class="sr-only" for="surface-select">Surface</label>
+        <select id="surface-select" class="surface-select" aria-label="Active surface"></select>
+      </div>
+
+      <search class="search-wrap" id="search-wrap">
+        <label class="sr-only" for="map-search">Search stations, tags, recipes, items, or buildings</label>
+        <input
+          type="search"
+          id="map-search"
+          class="search-input"
+          placeholder="Search stations, recipes, chests, buildings… (/)"
+          autocomplete="off"
+          aria-controls="search-results"
+          aria-expanded="false"
+        >
+        <button type="button" id="search-clear" class="icon-btn clear-btn" aria-label="Clear search" hidden>×</button>
+        <div id="search-results" class="search-results" role="region" aria-label="Search results" hidden></div>
+      </search>
+    </div>
+
+    <div class="topbar-right">
+      <div id="layer-toolbar" class="layer-toolbar" role="toolbar" focusgroup="toolbar wrap" aria-label="Map overlay layers" aria-controls="map-canvas">
+        <div role="group" aria-label="Overlays" class="toolbar-group">
+          <button type="button" class="ctrl-btn" data-layer="alt" aria-pressed="true" title="Toggle Alt-mode icons &amp; modules (Alt)">Alt</button>
+          <button type="button" class="ctrl-btn" data-layer="inserterArrows" aria-pressed="false" title="Toggle inserter pickup &amp; drop arrows">Arrows</button>
+          <button type="button" class="ctrl-btn" data-layer="stations" aria-pressed="true" title="Toggle train station labels">Stations</button>
+          <button type="button" class="ctrl-btn" data-layer="tags" aria-pressed="true" title="Toggle map chart tags">Tags</button>
+          <button type="button" class="ctrl-btn" data-layer="status" aria-pressed="true" title="Toggle machine status alerts">Alerts</button>
+        </div>
+        <span role="separator" aria-orientation="vertical" class="tb-sep"></span>
+        <div role="group" aria-label="Networks" class="toolbar-group">
+          <button type="button" class="ctrl-btn" data-layer="power" aria-pressed="true" title="Toggle copper power lines">Power</button>
+          <button type="button" class="ctrl-btn" data-layer="circuits" aria-pressed="true" title="Toggle red/green circuit wires">Circuits</button>
+          <button type="button" class="ctrl-btn" data-layer="logistics" aria-pressed="false" title="Toggle roboport logistic &amp; construction zones">Logistics</button>
+          <button type="button" class="ctrl-btn" data-layer="grid" aria-pressed="false" title="Toggle chunk &amp; tile grid">Grid</button>
+          <button type="button" class="ctrl-btn" data-layer="players" aria-pressed="false" title="Toggle players &amp; origin markers">Players</button>
+        </div>
+      </div>
+
+      <button type="button" class="ctrl-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle light/dark theme">Theme</button>
+    </div>
+  </header>
+
+  <div class="workspace" id="map-root">
+    <main class="map-stage" id="map-stage" tabindex="-1" aria-label="Interactive Factorio world map">
+      <canvas id="map-canvas" tabindex="0" aria-label="Factory map viewport. Drag to pan, scroll to zoom, click any building or chest to inspect."></canvas>
+      <canvas id="map-overlay" class="map-overlay" aria-hidden="true"></canvas>
+
+      <div id="hover-tip" class="hover-tip" aria-hidden="true" hidden></div>
+
+      <div id="search-pins-bar" class="search-pins-bar" hidden>
+        <span id="search-pins-label"></span>
+        <button type="button" class="ctrl-btn" id="search-pins-prev" aria-label="Previous match">‹</button>
+        <button type="button" class="ctrl-btn" id="search-pins-next" aria-label="Next match">›</button>
+        <button type="button" class="ctrl-btn" id="search-pins-clear">Clear pins</button>
+      </div>
+
+      <div class="map-hud-bottom">
+        <div class="coords-card" aria-label="Cursor coordinates and render mode">
+          <span id="hud-coords" class="mono">0, 0</span>
+          <span class="hud-sep" aria-hidden="true">·</span>
+          <span id="hud-lod" class="hud-badge">Map View</span>
+          <span class="hud-sep" aria-hidden="true">·</span>
+          <span id="hud-stats" class="muted">Loading…</span>
+        </div>
+
+        <div class="zoom-card" role="toolbar" focusgroup="toolbar wrap" aria-label="Map zoom controls" aria-controls="map-canvas">
+          <button type="button" id="zoom-out" class="ctrl-btn" aria-label="Zoom out" title="Zoom out (-)">−</button>
+          <span id="zoom-label" class="mono zoom-label">1.0×</span>
+          <button type="button" id="zoom-in" class="ctrl-btn" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button type="button" id="zoom-fit" class="ctrl-btn" title="Fit whole factory (0)">Fit</button>
+        </div>
+      </div>
+
+      <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-card">
+          <div class="spinner" aria-hidden="true"></div>
+          <p id="loading-text">Loading factory map…</p>
+        </div>
+      </div>
+    </main>
+
+    <aside class="inspector" id="inspector" aria-label="Entity inspector" hidden>
+      <div class="inspector-inner" id="inspector-content"></div>
+    </aside>
+  </div>
+
+  <p class="sr-only" id="live-status" role="status" aria-live="polite"></p>
+
+  <script id="app-config" type="application/json">__APP_CONFIG_JSON__</script>
+  <script type="module" src="__APP_JS__"></script>
+</body>
+</html>

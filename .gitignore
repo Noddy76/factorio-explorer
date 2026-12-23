@@ -1,0 +1,25 @@
+# Python / uv / pytest / ruff
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Build & packaging outputs
+build/
+dist/
+*.spec.bak
+
+# Local generated output / cache / logs
+public/
+data/
+logs/
+*.log
+
+# Node / OS / Editor
+node_modules/
+.DS_Store
+Thumbs.db
+.env

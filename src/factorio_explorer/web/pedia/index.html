@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Factoriopedia — Factorio Explorer</title>
+  <link rel="icon" type="image/svg+xml" href="__FAVICON__">
+  <script>
+    try {
+      var s = localStorage.getItem("factorio-explorer-theme");
+      if (s === "dark" || s === "light") document.querySelector('meta[name="color-scheme"]').content = s;
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="__SHELL_CSS__">
+  <link rel="stylesheet" href="__APP_CSS__">
+</head>
+<body class="pedia-page">
+  <a href="#pedia-detail-main" class="skip-link visually-hidden">Skip to entry details</a>
+
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="brand-link" href="__HOME_URL__">
+        <img class="brand-mark" src="__FAVICON__" alt="" width="22" height="22">
+        <h1 class="brand-title">Factorio Explorer</h1>
+      </a>
+      <nav class="site-nav" id="site-nav" aria-label="Site sections">__SITE_NAV_HTML__</nav>
+      <span class="meta-pill" id="save-meta">Loading save…</span>
+    </div>
+
+    <div class="topbar-right">
+      <button type="button" class="ctrl-btn" id="theme-toggle" aria-label="Toggle color theme" title="Toggle light/dark theme">Theme</button>
+    </div>
+  </header>
+
+  <div class="pedia-workspace" id="pedia-workspace">
+    <aside class="catalog-pane" id="catalog-pane" aria-label="Factoriopedia catalog browser">
+      <div class="catalog-head">
+        <search class="catalog-search-wrap">
+          <label class="visually-hidden" for="catalog-search">Search items, fluids, machines, deposits, and processes</label>
+          <input
+            type="search"
+            id="catalog-search"
+            class="catalog-search-input"
+            placeholder="Search Factoriopedia… (/)"
+            autocomplete="off"
+          >
+          <button type="button" id="catalog-search-clear" class="search-clear-btn" aria-label="Clear search" hidden>×</button>
+        </search>
+
+        <div class="group-tabs-wrap" id="group-tabs-wrap">
+          <div class="group-tabs" id="group-tabs" focusgroup="tablist nomemory" aria-label="Factorio item groups"></div>
+        </div>
+
+        <div class="catalog-filters">
+          <div class="seg-filter" role="group" aria-label="Unlock status filter">
+            <button type="button" class="seg-btn" id="filter-all" aria-pressed="true">All</button>
+            <button type="button" class="seg-btn" id="filter-unlocked" aria-pressed="false">Unlocked in Save</button>
+          </div>
+
+          <label class="hidden-toggle">
+            <input type="checkbox" id="toggle-hidden">
+            <span>Show Hidden / Void</span>
+          </label>
+
+          <div class="view-mode-group" role="group" aria-label="Catalog layout">
+            <button type="button" class="view-btn" id="view-grid" aria-pressed="true" title="Icon grid view" aria-label="Icon grid view">⊞</button>
+            <button type="button" class="view-btn" id="view-list" aria-pressed="false" title="Dense list view" aria-label="Dense list view">☰</button>
+          </div>
+        </div>
+
+        <div class="catalog-meta-row">
+          <span class="muted" id="catalog-summary">Loading…</span>
+          <span class="muted mono" id="active-group-label"></span>
+        </div>
+      </div>
+
+      <div class="catalog-body" id="catalog-body" aria-label="Factoriopedia catalog entries"></div>
+    </aside>
+
+    <main class="detail-pane" id="pedia-detail-main" tabindex="-1" aria-label="Factoriopedia entry details">
+      <div class="detail-toolbar">
+        <button type="button" class="ctrl-btn mobile-back-btn" id="mobile-back-btn" aria-label="Back to catalog">← Catalog</button>
+        <div class="hist-nav" role="group" aria-label="Entry history">
+          <button type="button" class="ctrl-btn icon-only-btn" id="hist-back" aria-label="Previous entry" title="Previous entry" disabled>←</button>
+          <button type="button" class="ctrl-btn icon-only-btn" id="hist-fwd" aria-label="Next entry" title="Next entry" disabled>→</button>
+        </div>
+        <nav class="detail-breadcrumb" id="detail-breadcrumb" aria-label="Entry location"></nav>
+        <button type="button" class="ctrl-btn" id="copy-link-btn" title="Copy permalink to this entry">Copy link</button>
+      </div>
+
+      <div class="detail-scroll" id="detail-scroll">
+        <div class="detail-content" id="detail-content"></div>
+      </div>
+
+      <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-card">
+          <div class="spinner" aria-hidden="true"></div>
+          <p id="loading-text">Loading Factoriopedia…</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+
+  <script id="app-config" type="application/json">__APP_CONFIG_JSON__</script>
+  <script type="module" src="__APP_JS__"></script>
+</body>
+</html>

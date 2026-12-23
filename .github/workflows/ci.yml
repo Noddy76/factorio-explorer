@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-bundle:
+    name: Test & PyInstaller (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv & Python 3.12
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --dev
+
+      - name: Run pytest
+        run: uv run pytest -v
+
+      - name: Build PyInstaller --onedir bundle
+        run: uv run --with pyinstaller pyinstaller --noconfirm packaging/factorio_explorer.spec
+
+      - name: Smoke test frozen binary (POSIX)
+        if: runner.os != 'Windows'
+        run: uv run python packaging/smoke_test_binary.py dist/factorio-explorer/factorio-explorer
+
+      - name: Smoke test frozen binary (Windows)
+        if: runner.os == 'Windows'
+        run: uv run python packaging/smoke_test_binary.py dist/factorio-explorer/factorio-explorer.exe
