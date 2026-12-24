@@ -34,7 +34,7 @@ from .save_header import (
 )
 
 EXPORTER_MOD_NAME = "factorio-explorer-exporter"
-EXPORTER_MOD_VERSION = "0.2.0"
+EXPORTER_MOD_VERSION = "0.3.0"
 
 _CPP_WARNING_RE = re.compile(r"^\s*\d+(?:\.\d+)?\s+Warning\s+([A-Za-z0-9_]+\.cpp:\d+):\s*(.+)$")
 _BENIGN_WARNING_CPP = frozenset(
