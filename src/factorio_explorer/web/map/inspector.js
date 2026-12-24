@@ -36,8 +36,344 @@ const INV_LABELS = {
   rocket: "Rocket Cargo",
 };
 
+const CHEST_TITLES_BY_TYPE = {
+  "cargo-wagon": "Cargo Wagon",
+  "infinity-cargo-wagon": "Infinity Cargo Wagon",
+  car: "Vehicle Trunk",
+  "spider-vehicle": "Spidertron Trunk",
+  "cargo-landing-pad": "Landing Pad Storage",
+  "space-platform-hub": "Hub Storage",
+  "infinity-container": "Infinity Chest",
+  "linked-container": "Linked Chest",
+  "proxy-container": "Proxied Storage",
+};
+
+const FLUID_STORAGE_TYPES = new Set(["storage-tank", "fluid-wagon", "infinity-pipe"]);
+
+const CARRIAGE_SHORT_LABELS = {
+  locomotive: "Loco",
+  "cargo-wagon": "Cargo",
+  "infinity-cargo-wagon": "Inf Cargo",
+  "fluid-wagon": "Fluid",
+  "artillery-wagon": "Artillery",
+};
+
+const INLINE_SLOT_GRID_LIMIT = 60;
+const COMPACT_BUILDING_INV_KEYS = new Set(["mod", "in", "out", "fuel", "burnt"]);
+
 const WIRE_LABELS = ["Red wire", "Green wire", "Copper wire"];
 const WIRE_CLASSES = ["red", "green", "copper"];
+
+function inventoryTitle(key, protoType) {
+  if (key === "chest" && CHEST_TITLES_BY_TYPE[protoType]) {
+    return CHEST_TITLES_BY_TYPE[protoType];
+  }
+  return INV_LABELS[key] || prettyCode(key);
+}
+
+function formatLogisticRange(minVal, maxVal) {
+  const lo = minVal ?? 0;
+  if (maxVal != null) {
+    if (lo === maxVal) return `= ${fmtNum(lo)}`;
+    if (lo === 0) return `≤ ${fmtNum(maxVal)}`;
+    return `${fmtNum(lo)}–${fmtNum(maxVal)}`;
+  }
+  return `≥ ${fmtNum(lo)}`;
+}
+
+function formatInfinityMode(mode, count) {
+  const c = fmtNum(count ?? 0);
+  if (mode === "at-most") return `≤ ${c}`;
+  if (mode === "exactly") return `= ${c}`;
+  if (mode === "add") return `+${c}`;
+  if (mode === "remove") return `−${c}`;
+  return `≥ ${c}`;
+}
+
+/**
+ * Pure inventory slot & capacity calculator for Factorio inventories.
+ * Uses exact per-slot stacks (`inv.sl`) when exported (schema v8+), with graceful fallback
+ * synthesis from aggregated `inv.it` + item prototype `stack_size` (`ss`) for older exports.
+ */
+export function computeInventoryStats(inv, prototypes, opts = {}) {
+  const rawIt = Array.isArray(inv?.it) ? inv.it : [];
+  const rawSl = Array.isArray(inv?.sl) ? inv.sl : null;
+  const rawFlt = Array.isArray(inv?.flt) ? inv.flt : [];
+  const itemsProto = prototypes && prototypes.items ? prototypes.items : {};
+  const maxPerSlot =
+    typeof opts.maxPerSlot === "number" && Number.isFinite(opts.maxPerSlot) && opts.maxPerSlot > 0
+      ? opts.maxPerSlot
+      : null;
+
+  const getStackSize = (name) => {
+    if (maxPerSlot != null) return maxPerSlot;
+    const ss = itemsProto[name]?.ss;
+    return typeof ss === "number" && Number.isFinite(ss) && ss > 0 ? ss : null;
+  };
+
+  let totalSlots = 0;
+  if (typeof inv?.sz === "number" && Number.isFinite(inv.sz) && inv.sz > 0) {
+    totalSlots = Math.floor(inv.sz);
+  } else if (rawSl && rawSl.length > 0) {
+    for (const row of rawSl) {
+      if (Array.isArray(row) && typeof row[0] === "number" && row[0] > totalSlots) {
+        totalSlots = Math.floor(row[0]);
+      }
+    }
+    if (totalSlots === 0) totalSlots = rawSl.length;
+  }
+
+  const hasBar =
+    totalSlots > 0 &&
+    inv?.bar != null &&
+    typeof inv.bar === "number" &&
+    Number.isFinite(inv.bar) &&
+    inv.bar < totalSlots;
+  const usableSlots =
+    totalSlots > 0
+      ? hasBar
+        ? Math.max(0, Math.min(totalSlots, Math.floor(inv.bar)))
+        : totalSlots
+      : 0;
+  const blockedSlots = Math.max(0, totalSlots - usableSlots);
+
+  // Index filters by 1-based slot and build untruncated filterGroups
+  const filterBySlot = new Map();
+  const filterGroupMap = new Map();
+  for (const f of rawFlt) {
+    if (!f || !f.name) continue;
+    const ftype = f.type || "item";
+    const fqual = f.quality && f.quality !== "normal" ? f.quality : null;
+    const fcmp = f.cmp && f.cmp !== "=" ? f.cmp : null;
+    const norm = {
+      slot: typeof f.slot === "number" ? Math.floor(f.slot) : null,
+      name: f.name,
+      type: ftype,
+      quality: fqual,
+      cmp: fcmp,
+    };
+    if (norm.slot != null && norm.slot >= 1 && (totalSlots === 0 || norm.slot <= totalSlots)) {
+      filterBySlot.set(norm.slot, norm);
+    }
+    const gkey = `${ftype}:${f.name}:${fqual || ""}:${fcmp || ""}`;
+    let grp = filterGroupMap.get(gkey);
+    if (!grp) {
+      grp = { name: f.name, type: ftype, quality: fqual, cmp: fcmp, count: 0 };
+      filterGroupMap.set(gkey, grp);
+    }
+    grp.count += 1;
+  }
+  const filterGroups = [...filterGroupMap.values()];
+
+  let filteredUsableSlots = 0;
+  let filteredBlockedSlots = 0;
+  for (const slotNum of filterBySlot.keys()) {
+    if (slotNum <= usableSlots) filteredUsableSlots += 1;
+    else filteredBlockedSlots += 1;
+  }
+
+  // Build aggregated itemsSummary (preserving quality distinction)
+  const summaryMap = new Map();
+  if (rawIt.length > 0) {
+    for (const row of rawIt) {
+      if (!Array.isArray(row) || !row[0]) continue;
+      const name = row[0];
+      const count = Number(row[1]) || 0;
+      if (count <= 0) continue;
+      const quality = row[2] && row[2] !== "normal" ? row[2] : null;
+      const sk = `${name}\0${quality || ""}`;
+      const prev = summaryMap.get(sk);
+      if (prev) prev.count += count;
+      else summaryMap.set(sk, { name, count, quality });
+    }
+  } else if (rawSl && rawSl.length > 0) {
+    for (const row of rawSl) {
+      if (!Array.isArray(row) || !row[1]) continue;
+      const name = row[1];
+      const count = Number(row[2]) || 0;
+      if (count <= 0) continue;
+      const quality = row[3] && row[3] !== "normal" ? row[3] : null;
+      const sk = `${name}\0${quality || ""}`;
+      const prev = summaryMap.get(sk);
+      if (prev) prev.count += count;
+      else summaryMap.set(sk, { name, count, quality });
+    }
+  }
+  const itemsSummary = [...summaryMap.values()].sort(
+    (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+  );
+
+  // Build 1-based slots array when slot count is known
+  const slots = [];
+  const stackBySlot = new Map();
+  if (totalSlots > 0) {
+    if (rawSl != null) {
+      for (const row of rawSl) {
+        if (!Array.isArray(row) || !row[1]) continue;
+        const slotNum = Math.floor(Number(row[0]) || 0);
+        if (slotNum < 1 || slotNum > totalSlots) continue;
+        const count = Number(row[2]) || 0;
+        if (count <= 0) continue;
+        const quality = row[3] && row[3] !== "normal" ? row[3] : null;
+        const meta = row[4] && typeof row[4] === "object" ? row[4] : null;
+        stackBySlot.set(slotNum, {
+          name: row[1],
+          count,
+          quality,
+          sp: meta && typeof meta.sp === "number" ? meta.sp : null,
+          hp: meta && typeof meta.hp === "number" ? meta.hp : null,
+        });
+      }
+    } else if (itemsSummary.length > 0) {
+      // Legacy fallback: synthesize stacks across filtered slots first, then usable, then blocked
+      const pending = [];
+      for (const item of itemsSummary) {
+        const ss = getStackSize(item.name);
+        let rem = item.count;
+        if (ss && ss > 0) {
+          while (rem > 0) {
+            const take = Math.min(rem, ss);
+            pending.push({ name: item.name, count: take, quality: item.quality, sp: null, hp: null });
+            rem -= take;
+          }
+        } else {
+          pending.push({ name: item.name, count: rem, quality: item.quality, sp: null, hp: null });
+        }
+      }
+
+      const leftovers = [];
+      for (const stk of pending) {
+        let placed = false;
+        for (let s = 1; s <= totalSlots; s++) {
+          if (stackBySlot.has(s)) continue;
+          const flt = filterBySlot.get(s);
+          if (flt && flt.name === stk.name && (flt.quality || null) === (stk.quality || null)) {
+            stackBySlot.set(s, stk);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) leftovers.push(stk);
+      }
+      for (const stk of leftovers) {
+        let placed = false;
+        for (let s = 1; s <= usableSlots; s++) {
+          if (!stackBySlot.has(s) && !filterBySlot.has(s)) {
+            stackBySlot.set(s, stk);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          for (let s = 1; s <= totalSlots; s++) {
+            if (!stackBySlot.has(s)) {
+              stackBySlot.set(s, stk);
+              placed = true;
+              break;
+            }
+          }
+        }
+        if (!placed) {
+          // More synthesized stacks than slots (e.g. stack_size mismatch): merge into last matching stack
+          for (let s = totalSlots; s >= 1; s--) {
+            const existing = stackBySlot.get(s);
+            if (existing && existing.name === stk.name && existing.quality === stk.quality) {
+              existing.count += stk.count;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    for (let s = 1; s <= totalSlots; s++) {
+      slots.push({
+        slot: s,
+        blocked: s > usableSlots,
+        filter: filterBySlot.get(s) || null,
+        stack: stackBySlot.get(s) || null,
+      });
+    }
+  }
+
+  let usedSlots = 0;
+  let usedUsableSlots = 0;
+  let usedBlockedSlots = 0;
+  for (const sl of slots) {
+    if (sl.stack) {
+      usedSlots += 1;
+      if (sl.blocked) usedBlockedSlots += 1;
+      else usedUsableSlots += 1;
+    }
+  }
+  const freeUsableSlots = Math.max(0, usableSlots - usedUsableSlots);
+
+  let totalItems = 0;
+  for (const item of itemsSummary) {
+    totalItems += item.count;
+  }
+
+  // Compute maxItems whenever determinable from item stack_size (`ss`)
+  let maxItems = null;
+  if (totalSlots > 0 && usableSlots > 0) {
+    if (maxPerSlot != null) {
+      maxItems = usableSlots * maxPerSlot;
+    } else if (filteredUsableSlots === usableSlots) {
+      let sum = 0;
+      let allKnown = true;
+      for (let s = 1; s <= usableSlots; s++) {
+        const flt = filterBySlot.get(s);
+        const ss = flt && flt.type === "item" ? getStackSize(flt.name) : null;
+        if (ss == null) {
+          allKnown = false;
+          break;
+        }
+        sum += ss;
+      }
+      if (allKnown && sum > 0) maxItems = sum;
+    } else {
+      const distinctItemNames = new Set();
+      for (const item of itemsSummary) distinctItemNames.add(item.name);
+      for (let s = 1; s <= usableSlots; s++) {
+        const flt = filterBySlot.get(s);
+        if (flt && flt.type === "item") distinctItemNames.add(flt.name);
+      }
+      if (distinctItemNames.size === 1) {
+        const [onlyName] = distinctItemNames;
+        const ss = getStackSize(onlyName);
+        if (ss != null) maxItems = usableSlots * ss;
+      }
+    }
+  }
+
+  let fillPct = 0;
+  if (maxItems != null && maxItems > 0) {
+    fillPct = Math.min(100, Math.round((totalItems / maxItems) * 100));
+  } else if (usableSlots > 0) {
+    fillPct = Math.min(100, Math.round((usedUsableSlots / usableSlots) * 100));
+  }
+
+  return {
+    totalSlots,
+    usableSlots,
+    blockedSlots,
+    hasBar,
+    hasExactSlots: rawSl != null,
+    usedSlots,
+    usedUsableSlots,
+    usedBlockedSlots,
+    freeUsableSlots,
+    filteredSlots: filterBySlot.size,
+    filteredUsableSlots,
+    filteredBlockedSlots,
+    totalItems,
+    maxItems,
+    fillPct,
+    itemsSummary,
+    filterGroups,
+    slots,
+  };
+}
 
 function fmtNum(n) {
   if (n == null || !Number.isFinite(n)) return "0";
@@ -86,11 +422,15 @@ function makeIcon(iconsBase, prototypes, cat, name, size = 24, alt = "") {
 }
 
 function itemLabel(prototypes, cat, name) {
-  if (cat === "fluid" && prototypes.fluids[name]) return prototypes.fluids[name].l;
-  if (cat === "recipe" && prototypes.recipes[name]) return prototypes.recipes[name].l;
-  if (cat === "virtual" && prototypes.signals[name]) return prototypes.signals[name].l;
-  if (cat === "quality" && prototypes.qualities[name]) return prototypes.qualities[name].l;
-  if (prototypes.items[name]) return prototypes.items[name].l;
+  if (cat === "fluid" && prototypes?.fluids?.[name]) return prototypes.fluids[name].l;
+  if (cat === "recipe" && prototypes?.recipes?.[name]) return prototypes.recipes[name].l;
+  if (cat === "virtual" && prototypes?.signals?.[name]) return prototypes.signals[name].l;
+  if (cat === "quality" && prototypes?.qualities?.[name]) return prototypes.qualities[name].l;
+  if (cat === "entity" && Array.isArray(prototypes?.entities)) {
+    const ep = prototypes.entities.find((p) => p && p.n === name);
+    if (ep) return ep.l;
+  }
+  if (prototypes?.items?.[name]) return prototypes.items[name].l;
   return prettyCode(name);
 }
 
@@ -118,48 +458,323 @@ function renderConditionExpr(cond, prototypes, iconsBase) {
   return box;
 }
 
-function renderInventoryGrid(inv, prototypes, iconsBase) {
-  const frag = document.createDocumentFragment();
-  if (inv.it && inv.it.length) {
-    const grid = el("div", { className: "inv-grid" });
-    for (const row of inv.it) {
-      const [name, count, quality] = row;
-      const label = itemLabel(prototypes, "item", name);
-      const qSuffix = quality ? ` (${quality})` : "";
-      const slot = el("div", {
-        className: "inv-slot",
-        title: `${label}${qSuffix} × ${count.toLocaleString()}`,
-      });
-      slot.append(makeIcon(iconsBase, prototypes, "item", name, 32, label));
-      slot.append(el("span", { className: "inv-count", textContent: fmtNum(count) }));
-      if (quality && prototypes.qualities[quality]) {
-        const dot = el("span", { className: "inv-qual", title: quality });
-        dot.style.background = prototypes.qualities[quality].c;
-        slot.append(dot);
+function renderSummaryGrid(itemsSummary, prototypes, iconsBase) {
+  const grid = el("div", { className: "inv-grid" });
+  for (const item of itemsSummary) {
+    const label = itemLabel(prototypes, "item", item.name);
+    const qSuffix = item.quality ? ` (${item.quality})` : "";
+    const slot = el("div", {
+      className: "inv-slot",
+      title: `${label}${qSuffix} × ${item.count.toLocaleString()}`,
+    });
+    slot.append(makeIcon(iconsBase, prototypes, "item", item.name, 32, ""));
+    slot.append(el("span", { className: "inv-count", textContent: fmtNum(item.count) }));
+    if (item.quality && prototypes?.qualities?.[item.quality]) {
+      const dot = el("span", { className: "inv-qual", title: item.quality });
+      dot.style.background = prototypes.qualities[item.quality].c;
+      slot.append(dot);
+    }
+    grid.append(slot);
+  }
+  return grid;
+}
+
+function renderSlotGrid(stats, prototypes, iconsBase, opts = {}) {
+  const cols = Math.max(1, Math.min(10, stats.totalSlots));
+  const isCompact = Boolean(opts.compact) || stats.totalSlots < 10;
+  const grid = el("div", { className: `slot-grid${isCompact ? " is-compact" : ""}` });
+  grid.style.setProperty("--slot-cols", String(cols));
+
+  for (const sl of stats.slots) {
+    const classes = ["slot-cell"];
+    classes.push(sl.stack ? "is-occupied" : "is-empty");
+    if (sl.filter) classes.push("is-filtered");
+    if (sl.blocked) classes.push("is-blocked");
+
+    const tipParts = [`Slot #${sl.slot}`];
+    if (sl.stack) {
+      const lbl = itemLabel(prototypes, "item", sl.stack.name);
+      const qStr = sl.stack.quality ? ` [${sl.stack.quality}]` : "";
+      tipParts.push(`${lbl}${qStr} × ${sl.stack.count.toLocaleString()}`);
+      if (sl.stack.sp != null) {
+        const freshPct = Math.max(0, Math.min(100, Math.round((1 - sl.stack.sp) * 100)));
+        tipParts.push(`Freshness: ${freshPct}%`);
       }
-      grid.append(slot);
+      if (sl.stack.hp != null) {
+        tipParts.push(`Health: ${Math.round(sl.stack.hp * 100)}%`);
+      }
+    } else {
+      tipParts.push("Empty");
     }
-    frag.append(grid);
-  }
-  const metaParts = [];
-  if (inv.sz) {
-    if (inv.bar != null) metaParts.push(`Bar limit: ${inv.bar} / ${inv.sz} slots`);
-    else metaParts.push(`${inv.sz} slots`);
-  }
-  if (metaParts.length) {
-    frag.append(el("div", { className: "muted", textContent: metaParts.join(" · ") }));
-  }
-  if (inv.flt && inv.flt.length) {
-    const det = el("details", { className: "insp-details" });
-    det.append(el("summary", { textContent: `Slot filters (${inv.flt.length})` }));
-    const chips = el("div", { className: "recipe-io" });
-    for (const f of inv.flt.slice(0, 30)) {
-      chips.append(signalChip(f, prototypes, iconsBase));
+    if (sl.filter) {
+      const flbl = itemLabel(prototypes, sl.filter.type || "item", sl.filter.name);
+      const fq = sl.filter.quality ? ` [${sl.filter.quality}]` : "";
+      const fcmp = sl.filter.cmp ? ` ${sl.filter.cmp}` : "";
+      tipParts.push(`Filter:${fcmp} ${flbl}${fq}`);
     }
-    det.append(chips);
+    if (sl.blocked) {
+      tipParts.push(sl.stack ? "Behind red bar (blocked slot)" : "Blocked (red bar)");
+    }
+
+    const cell = el("div", {
+      className: classes.join(" "),
+      title: tipParts.join(" · "),
+      "aria-label": tipParts.join(" — "),
+    });
+
+    if (sl.stack) {
+      cell.append(makeIcon(iconsBase, prototypes, "item", sl.stack.name, 24, ""));
+      cell.append(el("span", { className: "slot-count", textContent: fmtNum(sl.stack.count) }));
+      if (sl.stack.quality && prototypes?.qualities?.[sl.stack.quality]) {
+        const dot = el("span", { className: "slot-qual", title: sl.stack.quality });
+        dot.style.background = prototypes.qualities[sl.stack.quality].c;
+        cell.append(dot);
+      }
+      if (sl.stack.sp != null) {
+        const freshPct = Math.max(0, Math.min(100, Math.round((1 - sl.stack.sp) * 100)));
+        const fbar = el("span", { className: "slot-meter slot-freshness", "aria-hidden": "true" });
+        const ffill = el("span", { className: "slot-meter-fill" });
+        ffill.style.inlineSize = `${freshPct}%`;
+        fbar.append(ffill);
+        cell.append(fbar);
+      }
+      if (sl.stack.hp != null) {
+        const hpPct = Math.max(0, Math.min(100, Math.round(sl.stack.hp * 100)));
+        const hbar = el("span", { className: "slot-meter slot-health", "aria-hidden": "true" });
+        const hfill = el("span", { className: "slot-meter-fill" });
+        hfill.style.inlineSize = `${hpPct}%`;
+        hbar.append(hfill);
+        cell.append(hbar);
+      }
+      if (sl.blocked) {
+        cell.append(el("span", { className: "slot-blocked-corner", "aria-hidden": "true", textContent: "×" }));
+      }
+    } else if (sl.filter) {
+      const ghostIcon = makeIcon(iconsBase, prototypes, sl.filter.type || "item", sl.filter.name, 22, "");
+      ghostIcon.className = "slot-filter-ghost";
+      cell.append(ghostIcon);
+      if (sl.filter.quality && prototypes?.qualities?.[sl.filter.quality]) {
+        const dot = el("span", { className: "slot-qual", title: sl.filter.quality });
+        dot.style.background = prototypes.qualities[sl.filter.quality].c;
+        cell.append(dot);
+      }
+      if (sl.blocked) {
+        cell.append(el("span", { className: "slot-blocked-mark", "aria-hidden": "true", textContent: "×" }));
+      }
+    } else if (sl.blocked) {
+      cell.append(el("span", { className: "slot-blocked-mark", "aria-hidden": "true", textContent: "×" }));
+    }
+
+    grid.append(cell);
+  }
+  return grid;
+}
+
+function renderTotalsStrip(itemsSummary, prototypes, iconsBase) {
+  const totals = el("div", { className: "inv-totals" });
+  for (const item of itemsSummary) {
+    const lbl = itemLabel(prototypes, "item", item.name);
+    const qStr = item.quality ? ` [${item.quality}]` : "";
+    const chip = el("span", {
+      className: "io-chip inv-total-chip",
+      title: `${lbl}${qStr}: ${item.count.toLocaleString()}`,
+    },
+      makeIcon(iconsBase, prototypes, "item", item.name, 16, ""),
+      el("span", { className: "inv-total-name", textContent: lbl }),
+      item.quality ? el("span", { className: "muted", textContent: `[${item.quality}]` }) : null,
+      el("span", { className: "mono inv-total-qty", textContent: item.count.toLocaleString() }),
+    );
+    totals.append(chip);
+  }
+  return totals;
+}
+
+function renderFilterSummary(filterGroups, prototypes, iconsBase) {
+  const fltWrap = el("div", { className: "inv-filter-summary" },
+    el("span", { className: "muted inv-filter-label", textContent: "Slot filters:" }),
+  );
+  for (const grp of filterGroups) {
+    const chip = signalChip(grp, prototypes, iconsBase);
+    chip.append(el("span", {
+      className: "mono muted",
+      textContent: ` × ${grp.count} slot${grp.count === 1 ? "" : "s"}`,
+    }));
+    fltWrap.append(chip);
+  }
+  return fltWrap;
+}
+
+function renderInventoryGrid(inv, prototypes, iconsBase, opts = {}) {
+  const stats = opts.stats || computeInventoryStats(inv, prototypes, {
+    maxPerSlot: opts.key === "mod" ? 1 : null,
+  });
+  const frag = document.createDocumentFragment();
+
+  // Summary-only lists without fixed slot counts (ghost item requests, belt items, train-wide totals)
+  if (stats.totalSlots === 0) {
+    if (stats.totalItems > 0 && opts.showTotalLine !== false) {
+      frag.append(el("div", { className: "muted mono", textContent: `Total: ${stats.totalItems.toLocaleString()} items` }));
+    }
+    if (stats.itemsSummary.length > 0) {
+      frag.append(renderSummaryGrid(stats.itemsSummary, prototypes, iconsBase));
+    }
+    return frag;
+  }
+
+  // Compact inline layout for small unbarred building slots (modules, input, output, fuel, burnt)
+  const isCompactBuilding = Boolean(
+    opts.key &&
+    COMPACT_BUILDING_INV_KEYS.has(opts.key) &&
+    stats.blockedSlots === 0 &&
+    stats.totalSlots <= 10,
+  );
+  if (isCompactBuilding) {
+    if (stats.filteredSlots > 0) {
+      frag.append(el("div", { className: "inv-badges" },
+        el("span", {
+          className: "badge badge-info",
+          textContent: `Filtered: ${stats.filteredSlots} slot${stats.filteredSlots === 1 ? "" : "s"}`,
+        }),
+      ));
+    }
+    const row = el("div", { className: "inv-compact-row" },
+      renderSlotGrid(stats, prototypes, iconsBase, { compact: true }),
+      stats.itemsSummary.length > 0
+        ? renderTotalsStrip(stats.itemsSummary, prototypes, iconsBase)
+        : el("span", { className: "muted inv-empty-note", textContent: "Empty" }),
+    );
+    frag.append(row);
+    if (stats.filterGroups.length > 0) {
+      frag.append(renderFilterSummary(stats.filterGroups, prototypes, iconsBase));
+    }
+    return frag;
+  }
+
+  // 1. Capacity summary text + native <progress> fill bar (with blocked-slot zone)
+  const unitLabel = opts.key === "mod" ? "modules" : "items";
+  let capText;
+  if (stats.totalItems === 0 && stats.usableSlots === 0) {
+    capText = `All ${stats.totalSlots} slots blocked`;
+  } else if (stats.totalItems === 0 && stats.maxItems != null) {
+    capText = `Empty · 0 / ${stats.maxItems.toLocaleString()} max ${unitLabel}`;
+  } else if (stats.totalItems === 0) {
+    capText = stats.blockedSlots > 0
+      ? `Empty · 0 / ${stats.usableSlots} usable slots`
+      : `Empty · 0 / ${stats.totalSlots} slots`;
+  } else if (stats.maxItems != null) {
+    capText = `${stats.totalItems.toLocaleString()} / ${stats.maxItems.toLocaleString()} ${unitLabel} (${stats.fillPct}%)`;
+  } else {
+    capText = `${stats.totalItems.toLocaleString()} ${unitLabel} · ${stats.usedUsableSlots} / ${stats.usableSlots} slots (${stats.fillPct}%)`;
+  }
+
+  const capRow = el("div", { className: "cap-summary" },
+    el("span", { className: "mono cap-text", textContent: capText }),
+  );
+  frag.append(capRow);
+
+  const barWrap = el("div", { className: "cap-bar-wrap" });
+  if (stats.usableSlots > 0) {
+    const prog = el("progress", {
+      className: "cap-progress",
+      value: String(stats.fillPct),
+      max: "100",
+      "aria-label": `${opts.title || "Storage"} fill: ${capText}`,
+    });
+    prog.style.flex = `${stats.usableSlots} 1 0%`;
+    if (stats.fillPct >= 95) {
+      prog.style.setProperty("--progress-bar-fill", "var(--warn)");
+    }
+    barWrap.append(prog);
+  }
+  if (stats.blockedSlots > 0) {
+    const blk = el("span", {
+      className: "cap-blocked-zone",
+      "aria-hidden": "true",
+      title: `${stats.blockedSlots} blocked slot${stats.blockedSlots === 1 ? "" : "s"}`,
+    });
+    blk.style.flex = `${stats.blockedSlots} 1 0%`;
+    barWrap.append(blk);
+  }
+  frag.append(barWrap);
+
+  // 2. Explicit text+symbol status badges (never color alone)
+  if (stats.blockedSlots > 0 || stats.filteredSlots > 0 || stats.usedBlockedSlots > 0) {
+    const badges = el("div", { className: "inv-badges" });
+    if (stats.usableSlots === 0 && stats.blockedSlots > 0) {
+      badges.append(el("span", { className: "badge badge-err", textContent: `× All ${stats.totalSlots} slots blocked` }));
+    } else if (stats.blockedSlots > 0) {
+      badges.append(el("span", {
+        className: "badge badge-err",
+        textContent: `× Blocked: ${stats.blockedSlots} slot${stats.blockedSlots === 1 ? "" : "s"} (bar at ${stats.usableSlots}/${stats.totalSlots})`,
+      }));
+    }
+    if (stats.usedBlockedSlots > 0) {
+      badges.append(el("span", {
+        className: "badge badge-warn",
+        textContent: `! ${stats.usedBlockedSlots} occupied behind bar`,
+      }));
+    }
+    if (stats.filteredSlots > 0) {
+      badges.append(el("span", {
+        className: "badge badge-info",
+        textContent: `Filtered: ${stats.filteredSlots} slot${stats.filteredSlots === 1 ? "" : "s"}`,
+      }));
+    }
+    frag.append(badges);
+  }
+
+  // 3. Aggregated item totals strip
+  if (stats.itemsSummary.length > 0) {
+    frag.append(renderTotalsStrip(stats.itemsSummary, prototypes, iconsBase));
+  }
+
+  // 4. Factorio-style 10-column slot grid (inline <= 60 slots, native <details> disclosure > 60)
+  const slotGrid = renderSlotGrid(stats, prototypes, iconsBase);
+  if (stats.totalSlots > INLINE_SLOT_GRID_LIMIT) {
+    const det = el("details", { className: "insp-details inv-grid-disclosure" });
+    const summaryParts = [`Show all ${stats.totalSlots} slots`, `${stats.usedSlots} occupied`];
+    if (stats.blockedSlots > 0) summaryParts.push(`${stats.blockedSlots} blocked`);
+    if (stats.filteredSlots > 0) summaryParts.push(`${stats.filteredSlots} filtered`);
+    det.append(el("summary", { textContent: `${summaryParts[0]} (${summaryParts.slice(1).join(", ")})` }));
+    det.append(el("div", { className: "slot-grid-scroll" }, slotGrid));
     frag.append(det);
+  } else {
+    frag.append(slotGrid);
   }
+
+  // 5. Full untruncated slot filter breakdown
+  if (stats.filterGroups.length > 0) {
+    frag.append(renderFilterSummary(stats.filterGroups, prototypes, iconsBase));
+  }
+
   return frag;
+}
+
+function renderInventorySection(key, inv, protoType, prototypes, iconsBase) {
+  const stats = computeInventoryStats(inv, prototypes, {
+    maxPerSlot: key === "mod" ? 1 : null,
+  });
+  const title = inventoryTitle(key, protoType);
+  const isCompactBuilding =
+    COMPACT_BUILDING_INV_KEYS.has(key) && stats.blockedSlots === 0 && stats.totalSlots <= 10;
+  let pillText = null;
+  if (stats.totalSlots > 0) {
+    if (stats.blockedSlots > 0) {
+      pillText = `${stats.usedUsableSlots}/${stats.usableSlots} usable · ${stats.blockedSlots} blocked`;
+    } else if (isCompactBuilding && stats.totalItems > 0 && key !== "mod") {
+      pillText = `${stats.totalItems.toLocaleString()} items · ${stats.usedSlots}/${stats.totalSlots} slots`;
+    } else {
+      pillText = `${stats.usedSlots}/${stats.totalSlots} slots`;
+    }
+  }
+  const heading = el("h3", {},
+    el("span", { textContent: title }),
+    pillText ? el("span", { className: "inv-head-pill mono", textContent: pillText }) : null,
+  );
+  return el("section", { className: "insp-section" },
+    heading,
+    renderInventoryGrid(inv, prototypes, iconsBase, { key, title, stats }),
+  );
 }
 
 function statusBadgeClass(st) {
@@ -194,7 +809,7 @@ function renderWaitConditionText(w, prototypes) {
  * Render the inspector panel for a clicked entity or resource.
  */
 export function renderInspector(container, hit, detail, ctx) {
-  const { prototypes, surface, iconsBase, routes, onClose, onJump, onCopyLink, onHighlightRecipe } = ctx;
+  const { prototypes, surface, iconsBase, routes, loadingDetail, onClose, onJump, onCopyLink, onHighlightRecipe } = ctx;
   const iconPaths = prototypes && prototypes.icon_paths;
   container.textContent = "";
 
@@ -312,6 +927,14 @@ export function renderInspector(container, hit, detail, ctx) {
     }
   }
   container.append(actions);
+
+  if (loadingDetail && !detail) {
+    container.append(el("div", {
+      className: "insp-loading muted",
+      role: "status",
+      textContent: "Loading slot contents & configuration…",
+    }));
+  }
 
   // --- 2. Crafting Recipe & Progress ---
   const rawRcp = d.rcp || d.rcp_prev || ex.rcp;
@@ -453,15 +1076,11 @@ export function renderInspector(container, hit, detail, ctx) {
     container.append(sec);
   }
   if (d.inv) {
-    const order = ["mod", "chest", "in", "out", "fuel", "burnt", "trash", "dump", "ammo", "robot", "mat", "rocket"];
+    const order = ["chest", "mod", "in", "out", "fuel", "burnt", "trash", "dump", "ammo", "robot", "mat", "rocket"];
     for (const key of order) {
       const inv = d.inv[key];
       if (!inv) continue;
-      const sec = el("section", { className: "insp-section" },
-        el("h3", { textContent: INV_LABELS[key] || key }),
-        renderInventoryGrid(inv, prototypes, iconsBase),
-      );
-      container.append(sec);
+      container.append(renderInventorySection(key, inv, proto.t, prototypes, iconsBase));
     }
   }
 
@@ -497,50 +1116,170 @@ export function renderInspector(container, hit, detail, ctx) {
 
   // --- 5. Fluids & Pipeline Segments (Factorio 2.1) ---
   if (d.fl && d.fl.length) {
+    const isFluidContainer = FLUID_STORAGE_TYPES.has(proto.t);
+    const isPipeEntity = proto.t === "pipe" || proto.t === "pipe-to-ground" || proto.t === "infinity-pipe";
     const sec = el("section", { className: "insp-section" },
-      el("h3", { textContent: "Fluids" }),
+      el("h3", { textContent: isFluidContainer ? "Fluid Storage" : "Fluids" }),
     );
-    const segs = surface.fluid_segments || {};
+    const segs = (surface && surface.fluid_segments) || {};
+    let renderedAny = false;
+
     for (const fl of d.fl) {
       const seg = fl.seg != null ? segs[String(fl.seg)] : null;
-      const fname = fl.name || (seg && seg.name) || fl.filt;
-      if (!fname) continue;
-      const fmeta = prototypes.fluids[fname];
-      const fcol = fmeta ? fmeta.c : "#38bdf8";
-      const amt = fl.amt != null ? fl.amt : (seg ? seg.amt : 0);
-      const cap = fl.cap || (seg && seg.cap) || 0;
-      const temp = fl.temp != null ? fl.temp : (seg ? seg.temp : null);
+      const fluidName = fl.name || (seg && seg.name) || fl.filt || null;
+      const ownCap = fl.cap || 0;
+      const segCap = seg && seg.cap ? seg.cap : 0;
+      const cap = ownCap > 0 ? ownCap : segCap;
+      if (!fluidName && cap <= 0) continue;
+      renderedAny = true;
+
+      const fmeta = fluidName && prototypes?.fluids ? prototypes.fluids[fluidName] : null;
+      const fcol = fmeta ? fmeta.c : "var(--info)";
+      let amt = 0;
+      if (fl.amt != null) {
+        amt = fl.amt;
+      } else if (isPipeEntity && seg && seg.amt != null) {
+        amt = seg.amt;
+      } else if (ownCap <= 0 && seg && seg.amt != null) {
+        amt = seg.amt;
+      }
+      const temp = fl.temp != null ? fl.temp : (amt > 0 && seg ? seg.temp : null);
       const pct = cap > 0 ? Math.min(100, Math.round((amt / cap) * 100)) : 0;
 
-      const fill = el("div", { className: "bar-fill" });
-      fill.style.width = `${pct}%`;
-      fill.style.background = fcol;
-
-      const row = el("div", { className: "bar-row" },
-        el("div", { className: "bar-label" },
-          el("span", { className: "recipe-io" },
-            makeIcon(iconsBase, prototypes, "fluid", fname, 18, ""),
-            el("strong", { textContent: fmeta ? fmeta.l : prettyCode(fname) }),
-            temp != null ? el("span", { className: "muted mono", textContent: `${Math.round(temp)}°C` }) : null,
-          ),
-          el("span", { className: "mono", textContent: cap > 0 ? `${fmtNum(amt)} / ${fmtNum(cap)}` : fmtNum(amt) }),
-        ),
-        cap > 0 ? el("div", { className: "bar-track" }, fill) : null,
-      );
-      sec.append(row);
-
-      if (seg && fl.amt != null && seg.cap && seg.cap !== fl.cap) {
-        sec.append(el("div", {
-          className: "muted mono",
-          textContent: `Pipeline #${fl.seg}: ${fmtNum(seg.amt)} / ${fmtNum(seg.cap)}`,
+      const nameWrap = el("span", { className: "recipe-io" });
+      if (fluidName) {
+        nameWrap.append(makeIcon(iconsBase, prototypes, "fluid", fluidName, 18, ""));
+        nameWrap.append(el("strong", { textContent: fmeta ? fmeta.l : prettyCode(fluidName) }));
+      } else {
+        nameWrap.append(el("strong", {
+          className: "muted",
+          textContent: isFluidContainer ? "Empty tank" : "Empty fluid box",
         }));
       }
+      if (fl.prod === "i") nameWrap.append(el("span", { className: "badge badge-info", textContent: "Input" }));
+      else if (fl.prod === "o") nameWrap.append(el("span", { className: "badge badge-warn", textContent: "Output" }));
+      else if (fl.prod === "io") nameWrap.append(el("span", { className: "badge badge-neutral", textContent: "In/Out" }));
+
+      if (fl.filt) {
+        const filtLabel = itemLabel(prototypes, "fluid", fl.filt);
+        nameWrap.append(el("span", { className: "badge badge-info", textContent: `Filter: ${filtLabel}` }));
+      }
+      if (temp != null && amt > 0) {
+        nameWrap.append(el("span", { className: "muted mono", textContent: `${Math.round(temp)}°C` }));
+      }
+
+      const qtyText = cap > 0
+        ? `${fmtNum(amt)} / ${fmtNum(cap)} (${pct}%)`
+        : fmtNum(amt);
+      const qtyTitle = cap > 0
+        ? `${amt.toLocaleString()} / ${cap.toLocaleString()}`
+        : amt.toLocaleString();
+
+      const row = el("div", { className: "bar-row fluid-box-row" },
+        el("div", { className: "bar-label" },
+          nameWrap,
+          el("span", { className: "mono", title: qtyTitle, textContent: qtyText }),
+        ),
+      );
+
+      if (cap > 0) {
+        const prog = el("progress", {
+          className: "cap-progress fluid-progress",
+          value: String(pct),
+          max: "100",
+          "aria-label": `${fluidName ? (fmeta ? fmeta.l : prettyCode(fluidName)) : "Fluid"}: ${qtyText}`,
+        });
+        prog.style.setProperty("--progress-bar-fill", fcol);
+        row.append(prog);
+      }
+      sec.append(row);
+
+      if (seg && segCap > 0 && ownCap > 0 && (segCap !== ownCap || (seg.amt || 0) !== amt)) {
+        const segAmt = seg.amt || 0;
+        const segPct = Math.min(100, Math.round((segAmt / segCap) * 100));
+        const segText = `Pipeline #${fl.seg}: ${fmtNum(segAmt)} / ${fmtNum(segCap)} (${segPct}%)`;
+        const segProg = el("progress", {
+          className: "cap-progress cap-progress-sm fluid-progress",
+          value: String(segPct),
+          max: "100",
+          "aria-label": segText,
+        });
+        segProg.style.setProperty("--progress-bar-fill", fcol);
+        sec.append(el("div", { className: "bar-row pipeline-row" },
+          el("div", {
+            className: "muted mono",
+            title: `${segAmt.toLocaleString()} / ${segCap.toLocaleString()}`,
+            textContent: segText,
+          }),
+          segProg,
+        ));
+      }
+    }
+    if (renderedAny) container.append(sec);
+  }
+
+  // --- 5b. Special Containers (Infinity, Linked, Proxy) ---
+  if (d.inf) {
+    const sec = el("section", { className: "insp-section" },
+      el("h3", { textContent: "Infinity Filter Configuration" }),
+    );
+    if (d.inf.rm) {
+      sec.append(el("div", { className: "inv-badges" },
+        el("span", { className: "badge badge-warn", textContent: "Remove unfiltered items" }),
+      ));
+    }
+    if (d.inf.flt && d.inf.flt.length) {
+      const chips = el("div", { className: "recipe-io" });
+      for (const iflt of d.inf.flt) {
+        const chip = signalChip({ name: iflt.name, type: "item", quality: iflt.quality }, prototypes, iconsBase);
+        chip.append(el("span", { className: "mono muted", textContent: ` ${formatInfinityMode(iflt.mode, iflt.count)}` }));
+        chips.append(chip);
+      }
+      sec.append(chips);
+    }
+    container.append(sec);
+  }
+
+  if (d.lid != null) {
+    const sec = el("section", { className: "insp-section" },
+      el("h3", { textContent: "Linked Container" }),
+      el("div", { className: "kv-grid" },
+        el("span", { className: "kv-k", textContent: "Link ID" }),
+        el("span", { className: "kv-v", textContent: `#${d.lid}` }),
+      ),
+    );
+    container.append(sec);
+  }
+
+  if (d.prx) {
+    const sec = el("section", { className: "insp-section" },
+      el("h3", { textContent: "Proxy Container Target" }),
+    );
+    if (d.prx.inv) {
+      sec.append(el("div", { className: "kv-grid" },
+        el("span", { className: "kv-k", textContent: "Target inventory" }),
+        el("span", { className: "kv-v", textContent: prettyCode(d.prx.inv) }),
+      ));
+    }
+    if (d.prx.x != null && d.prx.y != null) {
+      const targetName = d.prx.n ? itemLabel(prototypes, "entity", d.prx.n) : "Target entity";
+      sec.append(el("button", {
+        type: "button",
+        className: "jump-btn",
+        onClick: () => onJump && onJump(d.prx.x, d.prx.y, d.prx.u),
+      },
+        el("span", { className: "recipe-io" },
+          d.prx.n ? makeIcon(iconsBase, prototypes, "entity", d.prx.n, 18, "") : null,
+          el("span", { textContent: targetName }),
+        ),
+        el("span", { className: "muted mono", textContent: `(${d.prx.x}, ${d.prx.y})` }),
+      ));
     }
     container.append(sec);
   }
 
   // --- 6. Logistics & Roboports ---
-  if (d.logi || d.sfilt || d.robo) {
+  if (d.logi || d.sfilt || d.robo || d.rfb) {
     const sec = el("section", { className: "insp-section" },
       el("h3", { textContent: d.robo ? "Roboport & Logistics" : "Logistics" }),
     );
@@ -552,7 +1291,7 @@ export function renderInspector(container, hit, detail, ctx) {
         el("span", { className: "kv-k", textContent: "Logistic / build radius" }), el("span", { className: "kv-v", textContent: `${d.robo.lr} / ${d.robo.cr}` }),
       );
       sec.append(kv);
-      const net = (surface.logistic_networks || []).find((n) => n.id === d.robo.net);
+      const net = ((surface && surface.logistic_networks) || []).find((n) => n.id === d.robo.net);
       if (net) {
         sec.append(el("div", {
           className: "muted mono",
@@ -568,22 +1307,59 @@ export function renderInspector(container, hit, detail, ctx) {
         signalChip({ name: sfn, type: "item", quality: sfq }, prototypes, iconsBase),
       ));
     }
-    for (const lp of d.logi || []) {
-      const meta = [prettyCode(lp.mode)];
-      if (lp.trash) meta.push("Trash unrequested");
-      if (lp.en === false) meta.push("Disabled");
-      if (lp.net != null) meta.push(`Network #${lp.net}`);
-      sec.append(el("div", { className: "muted", textContent: meta.join(" · ") }));
+
+    const logiPoints = Array.isArray(d.logi) ? d.logi : [];
+    const circuitSetReq =
+      Boolean(d.cb?.flags?.includes("set_requests")) ||
+      logiPoints.some((lp) => (lp.sec || []).some((s) => s.tp === "circuit_controlled"));
+    if (d.rfb || circuitSetReq) {
+      const lbadges = el("div", { className: "inv-badges" });
+      if (d.rfb) {
+        lbadges.append(el("span", { className: "badge badge-info", textContent: "Request from buffer chests" }));
+      }
+      if (circuitSetReq) {
+        lbadges.append(el("span", { className: "badge badge-warn", textContent: "Requests set by circuit" }));
+      }
+      sec.append(lbadges);
+    }
+
+    for (const lp of logiPoints) {
+      const isSecondaryTrashPoint =
+        logiPoints.length > 1 && lp.mode === "active_provider" && !(lp.sec && lp.sec.length);
+      const pBadges = el("div", { className: "inv-badges" });
+      if (isSecondaryTrashPoint) {
+        pBadges.append(el("span", { className: "badge badge-neutral", textContent: "Trash slots (auto-trashed to network)" }));
+      } else {
+        pBadges.append(el("span", { className: "badge badge-neutral", textContent: prettyCode(lp.mode) }));
+      }
+      if (lp.trash) pBadges.append(el("span", { className: "badge badge-warn", textContent: "Trash unrequested" }));
+      if (lp.en === false) pBadges.append(el("span", { className: "badge badge-err", textContent: "Disabled" }));
+      if (lp.net != null) pBadges.append(el("span", { className: "badge badge-neutral mono", textContent: `Network #${lp.net}` }));
+      sec.append(pBadges);
+
       for (const s of lp.sec || []) {
         const sbox = el("div", { className: "sched-row" });
-        const headText = `${s.grp || "Manual section"}${s.act === false ? " (inactive)" : ""}${s.mult ? ` ×${s.mult}` : ""}`;
-        sbox.append(el("strong", { textContent: headText }));
+        const headRow = el("div", { className: "recipe-io" });
+        const titleTxt = s.grp || (s.tp === "circuit_controlled" ? "Circuit requests" : "Manual requests");
+        headRow.append(el("strong", { textContent: titleTxt }));
+        if (s.act === false) headRow.append(el("span", { className: "badge badge-neutral", textContent: "Inactive" }));
+        if (s.mult) headRow.append(el("span", { className: "badge badge-neutral mono", textContent: `×${s.mult}` }));
+        if (s.tp === "circuit_controlled") {
+          headRow.append(el("span", { className: "badge badge-warn", textContent: "Circuit" }));
+        } else if (s.tp === "request_missing_materials_controlled") {
+          headRow.append(el("span", { className: "badge badge-info", textContent: "Missing materials" }));
+        } else if (s.tp) {
+          headRow.append(el("span", { className: "badge badge-neutral", textContent: prettyCode(s.tp) }));
+        }
+        sbox.append(headRow);
         if (s.flt && s.flt.length) {
           const chips = el("div", { className: "recipe-io" });
           for (const lf of s.flt) {
             const chip = signalChip(lf, prototypes, iconsBase);
-            const range = lf.max != null ? `${lf.min ?? 0}–${lf.max}` : `${lf.min ?? 0}+`;
-            chip.append(el("span", { className: "mono muted", textContent: ` ${range}` }));
+            chip.append(el("span", { className: "mono muted", textContent: ` ${formatLogisticRange(lf.min, lf.max)}` }));
+            if (lf.imp) {
+              chip.append(el("span", { className: "badge badge-neutral", textContent: `from ${prettyCode(lf.imp)}` }));
+            }
             chips.append(chip);
           }
           sbox.append(chips);
@@ -645,7 +1421,7 @@ export function renderInspector(container, hit, detail, ctx) {
       container.append(sec);
     }
 
-    const train = d.tid != null && surface.trains ? surface.trains[String(d.tid)] : null;
+    const train = d.tid != null && surface && surface.trains ? surface.trains[String(d.tid)] : null;
     if (train) {
       const sec = el("section", { className: "insp-section" },
         el("h3", {},
@@ -653,6 +1429,34 @@ export function renderInspector(container, hit, detail, ctx) {
           el("span", { className: `badge ${train.man ? "badge-warn" : "badge-info"}`, textContent: train.man ? "Manual" : prettyCode(train.state) }),
         ),
       );
+      if (Array.isArray(train.car_list) && train.car_list.length > 0) {
+        sec.append(el("div", {
+          className: "muted",
+          textContent: `Consist (${train.car_list.length} carriage${train.car_list.length === 1 ? "" : "s"})`,
+        }));
+        const consistList = el("ol", { className: "train-consist" });
+        train.car_list.forEach((car, idx) => {
+          const [cu, cname, ctype, cx, cy] = car;
+          const isCurrent = Boolean(u && cu === u);
+          const shortRole = CARRIAGE_SHORT_LABELS[ctype] || prettyCode(cname);
+          const fullLabel = itemLabel(prototypes, "entity", cname);
+          const btn = el("button", {
+            type: "button",
+            className: `carriage-btn${isCurrent ? " is-current" : ""}`,
+            "aria-current": isCurrent ? "true" : null,
+            title: `#${idx + 1} ${fullLabel} (${cx}, ${cy})${isCurrent ? " — selected" : " — click to inspect"}`,
+            onClick: () => {
+              if (!isCurrent && onJump) onJump(cx, cy, cu);
+            },
+          },
+            makeIcon(iconsBase, prototypes, "entity", cname, 20, ""),
+            el("span", { className: "carriage-idx mono", textContent: `#${idx + 1}` }),
+            el("span", { className: "carriage-role", textContent: shortRole }),
+          );
+          consistList.append(el("li", {}, btn));
+        });
+        sec.append(consistList);
+      }
       if (train.it && train.it.length) {
         sec.append(el("div", { className: "muted", textContent: "Total Train Cargo" }));
         sec.append(renderInventoryGrid({ it: train.it }, prototypes, iconsBase));

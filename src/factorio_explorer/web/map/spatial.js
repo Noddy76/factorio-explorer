@@ -1626,27 +1626,6 @@ export class SpatialStore {
     if (this.loadingDetails.has(key)) return this.loadingDetails.get(key);
 
     const sidx = this.surface.index;
-    if (this.regionLoader) {
-      const promise = Promise.resolve(this.regionLoader(rx, ry, sidx))
-        .then((compact) => {
-          if (!this.surface || this.surface.index !== sidx || !compact) {
-            this.loadingRegions.delete(key);
-            return null;
-          }
-          const installed = this.installCompactRegion(compact);
-          this.loadingRegions.delete(key);
-          if (this.onRegionLoaded) this.onRegionLoaded(rx, ry, installed);
-          return installed;
-        })
-        .catch((err) => {
-          console.warn("Failed loading region via worker", fname, err);
-          this.loadingRegions.delete(key);
-          return null;
-        });
-      this.loadingRegions.set(key, promise);
-      return promise;
-    }
-
     const url = `${this.manifest.world_base || "/assets/data/world/"}s${sidx}/${fname}.json`;
     const p = fetch(url)
       .then((res) => (res.ok ? res.json() : {}))

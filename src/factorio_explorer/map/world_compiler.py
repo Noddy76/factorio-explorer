@@ -189,6 +189,29 @@ TILE_LAYER_GROUP_RANK: dict[str, int] = {
 
 _NATURAL_SPLIT_RE = re.compile(r"(\d+)")
 _INTERNAL_SURFACE_NAMES = frozenset({"aai-signals"})
+_ITEM_PROTO_CATEGORIES: tuple[str, ...] = (
+    "item",
+    "tool",
+    "ammo",
+    "armor",
+    "capsule",
+    "gun",
+    "item-with-entity-data",
+    "item-with-tags",
+    "item-with-label",
+    "item-with-inventory",
+    "module",
+    "rail-planner",
+    "repair-tool",
+    "space-platform-starter-pack",
+    "blueprint",
+    "blueprint-book",
+    "deconstruction-item",
+    "upgrade-item",
+    "selection-tool",
+    "copy-paste-tool",
+    "spidertron-remote",
+)
 
 
 def _natural_sort_key(text: str) -> list[tuple[int, int | str]]:
@@ -1285,6 +1308,9 @@ def compile_world(
             for it in tr.get("it") or []:
                 ref_items.add(it[0])
                 ref_icons.add(("item", it[0]))
+                if len(it) > 2 and it[2]:
+                    ref_qualities.add(it[2])
+                    ref_icons.add(("quality", it[2]))
             for fn in (tr.get("fl") or {}).keys():
                 ref_fluids.add(fn)
                 ref_icons.add(("fluid", fn))
@@ -1367,11 +1393,28 @@ def compile_world(
                             for it in inv.get("it") or []:
                                 ref_items.add(it[0])
                                 ref_icons.add(("item", it[0]))
-                                if len(it) > 2:
+                                if len(it) > 2 and it[2]:
                                     ref_qualities.add(it[2])
                                     ref_icons.add(("quality", it[2]))
+                            for sl in inv.get("sl") or []:
+                                if isinstance(sl, list) and len(sl) >= 2 and isinstance(sl[1], str) and sl[1]:
+                                    ref_items.add(sl[1])
+                                    ref_icons.add(("item", sl[1]))
+                                    if len(sl) > 3 and isinstance(sl[3], str) and sl[3]:
+                                        ref_qualities.add(sl[3])
+                                        ref_icons.add(("quality", sl[3]))
                             for flt in inv.get("flt") or []:
                                 register_signal(flt)
+                    if isinstance(e.get("inf"), dict):
+                        for iflt in e["inf"].get("flt") or []:
+                            if isinstance(iflt, dict) and iflt.get("name"):
+                                ref_items.add(iflt["name"])
+                                ref_icons.add(("item", iflt["name"]))
+                                if iflt.get("quality"):
+                                    ref_qualities.add(iflt["quality"])
+                                    ref_icons.add(("quality", iflt["quality"]))
+                    if isinstance(e.get("prx"), dict) and e["prx"].get("n"):
+                        ref_icons.add(("entity", e["prx"]["n"]))
                     if "burn" in e and e["burn"].get("item"):
                         ref_items.add(e["burn"]["item"])
                         ref_icons.add(("item", e["burn"]["item"]))
@@ -1391,6 +1434,9 @@ def compile_world(
                         sfn = sf[0] if isinstance(sf, list) else sf
                         ref_items.add(sfn)
                         ref_icons.add(("item", sfn))
+                        if isinstance(sf, list) and len(sf) > 1 and sf[1]:
+                            ref_qualities.add(sf[1])
+                            ref_icons.add(("quality", sf[1]))
                     if e.get("sp_f"):
                         register_signal(e["sp_f"])
                     for flt in e.get("flt") or []:
@@ -1699,13 +1745,28 @@ def compile_world(
         fluids_proto_out[fn] = f_entry
 
     # Items metadata + integer ID table for compact belt-item encoding
+    item_stack_sizes: dict[str, int] = {}
+    for icat in _ITEM_PROTO_CATEGORIES:
+        cat_map = data_raw.get(icat)
+        if not isinstance(cat_map, dict):
+            continue
+        for iname_k, iproto in cat_map.items():
+            if iname_k not in item_stack_sizes and isinstance(iproto, dict):
+                raw_ss = iproto.get("stack_size")
+                if isinstance(raw_ss, (int, float)) and not isinstance(raw_ss, bool) and raw_ss > 0:
+                    item_stack_sizes[iname_k] = int(raw_ss)
+
     item_names_sorted = sorted(ref_items)
     item_id_map = {iname: idx for idx, iname in enumerate(item_names_sorted)}
     items_proto_out: dict[str, dict[str, Any]] = {}
     for iname in item_names_sorted:
-        items_proto_out[iname] = {
+        ientry: dict[str, Any] = {
             "l": _lookup_locale(locales, ("item", "entity", "recipe"), iname),
         }
+        ss = item_stack_sizes.get(iname)
+        if ss is not None:
+            ientry["ss"] = ss
+        items_proto_out[iname] = ientry
 
     # Virtual signals & qualities
     signals_proto_out = {
@@ -2330,7 +2391,7 @@ def compile_world(
                     extra["rcp"] = rn
 
             # Primary item/fluid icon + up to 4 container items (`its`) for 2x2 Alt-mode grids
-            if et in ("container", "logistic-container", "infinity-container", "linked-container", "cargo-wagon", "cargo-landing-pad", "space-platform-hub"):
+            if et in ("container", "logistic-container", "infinity-container", "linked-container", "cargo-wagon", "infinity-cargo-wagon", "cargo-landing-pad", "space-platform-hub"):
                 chest_inv = (e.get("inv") or {}).get("chest")
                 if chest_inv and chest_inv.get("it"):
                     sorted_its = sorted(chest_inv["it"], key=lambda x: -x[1])
@@ -2679,16 +2740,23 @@ def compile_world(
             for dk in (
                 "st", "q", "f", "gn", "gt", "ireq", "col",
                 "rcp", "rcp_prev", "cs", "cp", "bp", "pf", "eff", "bcn", "rp", "rss",
-                "inv", "burn", "fl", "logi", "sfilt", "robo",
+                "inv", "burn", "fl", "logi", "sfilt", "rfb", "inf", "lid", "prx", "robo",
                 "ug", "ug_u", "ptg_u", "sp_in", "sp_out", "sp_f", "ld_t", "fm", "flt", "ins",
                 "mt", "en", "ecap", "tmp", "bn", "tl", "tc", "tp", "tid", "cb", "sst", "ps", "cg", "arm",
             ):
                 if dk in e:
                     if dk == "fl" and isinstance(e["fl"], list):
+                        is_pipe_like = et in PIPE_TYPES or et == "pipe-to-ground"
                         clean_fl = [
                             {fk: fv for fk, fv in frow.items() if fk != "pc"}
                             for frow in e["fl"]
-                            if isinstance(frow, dict) and (frow.get("name") or frow.get("filt") or frow.get("seg") is not None)
+                            if isinstance(frow, dict)
+                            and (
+                                frow.get("name")
+                                or frow.get("filt")
+                                or frow.get("seg") is not None
+                                or (not is_pipe_like and (frow.get("cap") or 0) > 0)
+                            )
                         ]
                         if clean_fl:
                             detail["fl"] = clean_fl
@@ -2855,8 +2923,18 @@ def compile_world(
             json.dumps(search_payload, separators=(",", ":")), encoding="utf-8"
         )
 
-        # Index trains by id
-        trains_by_id = {str(tr["id"]): tr for tr in (sinfo.get("trains") or [])}
+        # Index trains by id (enrich with clickable consist carriage list from unit_pos)
+        trains_by_id: dict[str, dict[str, Any]] = {}
+        for tr in sinfo.get("trains") or []:
+            tr_out = dict(tr)
+            car_list: list[list[Any]] = []
+            for cu in tr.get("cars") or []:
+                up = unit_pos.get(int(cu))
+                if up:
+                    car_list.append([int(cu), up[4], up[6], round(float(up[0]), 1), round(float(up[1]), 1)])
+            if car_list:
+                tr_out["car_list"] = car_list
+            trains_by_id[str(tr["id"])] = tr_out
         surf_cls = classify_surface_metadata(sinfo)
 
         surf_entry: dict[str, Any] = {

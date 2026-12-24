@@ -310,10 +310,14 @@ def test_unified_build_all_surfaces_shared_shell_and_icons(tmp_path: Path) -> No
                 elif imp.startswith("/"):
                     assert (out_dir / imp.lstrip("/")).is_file(), f"Broken root import {imp} in {jf}"
 
-    # Verify Map prototypes include unlock_techs from shared SQLite & shared WebP icon_paths
+    # Verify Map prototypes include unlock_techs from shared SQLite, content-hashed filename & shared WebP icon_paths
     manifest = json.loads((out_dir / "assets" / "data" / "world" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["icons_base"] == f"/assets/immutable/icons/{summary.mods_hash}/"
     assert manifest["world_base"] == "/assets/data/world/"
+    assert re.search(
+        rf"/assets/immutable/map/{re.escape(summary.atlas_hash)}/prototypes\.{re.escape(summary.atlas_hash)}\.[a-f0-9]{{12}}\.json$",
+        manifest["prototypes_url"],
+    ), f"Unexpected prototypes_url: {manifest['prototypes_url']}"
     map_proto = json.loads((out_dir / manifest["prototypes_url"].lstrip("/")).read_text(encoding="utf-8"))
     assert map_proto["recipes"]["iron-plate"]["ut"] == ["automation"]
     for rel in map_proto["icon_paths"].values():

@@ -16,7 +16,7 @@ from .factorio_runner import ExtractResult, run_unified_extract
 from .mod_resolver import ModOptions, resolve_mod_plan
 from .save_header import parse_save_header
 
-EXPORTER_SCHEMA_VERSION = "7"
+EXPORTER_SCHEMA_VERSION = "8"
 
 
 def slugify_save(save_path: Path | str) -> str:

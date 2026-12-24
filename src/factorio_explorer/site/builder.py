@@ -175,7 +175,10 @@ def _assemble_map_surface(
         else:
             shutil.copy2(fp, pack_dir / fp.name)
 
-    shutil.copy2(prototypes_src, pack_dir / f"prototypes.{atlas_hash}.json")
+    proto_bytes = prototypes_src.read_bytes()
+    proto_hash = sha256_prefix(proto_bytes, length=12)
+    proto_filename = f"prototypes.{atlas_hash}.{proto_hash}.json"
+    (pack_dir / proto_filename).write_bytes(proto_bytes)
 
     # 2. Copy dynamic per-save world files (`s*/overview.webp`, `r_*.json`, `d_*.json`, `search.json`)
     for child in sorted(compiled_dir.iterdir()):
@@ -185,7 +188,7 @@ def _assemble_map_surface(
     # Keep cached compiled manifest base_url-agnostic by rewriting URLs cleanly at assembly time
     manifest["atlas_url"] = join_url(norm_base, f"assets/immutable/map/{atlas_hash}/atlas.{atlas_hash}.json")
     manifest["atlas_base"] = join_url(norm_base, f"assets/immutable/map/{atlas_hash}/")
-    manifest["prototypes_url"] = join_url(norm_base, f"assets/immutable/map/{atlas_hash}/prototypes.{atlas_hash}.json")
+    manifest["prototypes_url"] = join_url(norm_base, f"assets/immutable/map/{atlas_hash}/{proto_filename}")
     manifest["icons_base"] = join_url(norm_base, f"assets/immutable/icons/{mods_hash}/")
     manifest["world_base"] = join_url(norm_base, "assets/data/world/")
     raw_surfs = manifest.get("surfaces") or []

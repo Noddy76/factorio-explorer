@@ -52,6 +52,7 @@ local DRILL_READ_NAMES = invert_enum(
 local LAMP_COLOR_NAMES = invert_enum(
   defines.control_behavior and defines.control_behavior.lamp and defines.control_behavior.lamp.color_mapping_mode
 )
+local INV_DEF_NAMES = invert_enum(defines.inventory)
 
 -- Transient FX / non-map entity types to skip completely.
 local SKIP_TYPES = {
@@ -218,11 +219,41 @@ local function encode_contents(items)
   return out
 end
 
-local function encode_inventory(inv)
+local function encode_inventory(inv, include_empty)
   if not inv or not inv.valid then return nil end
   local size = #inv
   if size == 0 then return nil end
   local contents = encode_contents(inv.get_contents())
+  local slots = nil
+  if contents then
+    local slist = {}
+    for slot = 1, size do
+      local stk = inv[slot]
+      if stk and stk.valid_for_read then
+        local qn = safe_get(function() return stk.quality and stk.quality.name end, nil)
+        local sp = safe_get(function() return stk.spoil_percent end, 0)
+        local hp = safe_get(function() return stk.health end, 1)
+        local extra = nil
+        if sp and sp > 0.001 then
+          extra = extra or {}
+          extra.sp = r3(sp)
+        end
+        if hp and hp < 0.999 then
+          extra = extra or {}
+          extra.hp = r3(hp)
+        end
+        local entry = { slot, stk.name, stk.count }
+        if extra then
+          entry[4] = (qn and qn ~= "normal") and qn or ""
+          entry[5] = extra
+        elseif qn and qn ~= "normal" then
+          entry[4] = qn
+        end
+        slist[#slist + 1] = entry
+      end
+    end
+    if #slist > 0 then slots = slist end
+  end
   local bar = nil
   if safe_get(function() return inv.supports_bar() end, false) then
     local b = safe_get(function() return inv.get_bar() end, nil)
@@ -245,128 +276,214 @@ local function encode_inventory(inv)
     end
     if #flist > 0 then filters = flist end
   end
-  if not contents and bar == nil and not filters then
+  if not include_empty and not contents and bar == nil and not filters then
     return nil
   end
   local rec = { sz = size }
   if contents then rec.it = contents end
+  if slots then rec.sl = slots end
   if bar ~= nil then rec.bar = bar end
   if filters then rec.flt = filters end
   return rec
 end
 
+local function encode_ghost_inventory(ent, gproto, def_id, include_empty)
+  if not gproto or def_id == nil then return nil end
+  local size = safe_get(function() return gproto.get_inventory_size(def_id, ent.quality) end, nil)
+  if not size or size <= 0 then return nil end
+  local bar = nil
+  if safe_get(function() return ent.inventory_supports_bar(def_id) end, false) then
+    local b = safe_get(function() return ent.get_inventory_bar(def_id) end, nil)
+    if b and b <= size then
+      bar = b - 1 -- number of unlocked slots (bar is 1-based first blocked slot)
+    end
+  end
+  local filters = nil
+  if safe_get(function() return ent.is_inventory_filtered(def_id) end, false) then
+    local flist = {}
+    for slot = 1, size do
+      local f = safe_get(function() return ent.get_inventory_filter(def_id, slot) end, nil)
+      if f then
+        local ef = encode_filter_value(f)
+        if ef then
+          ef.slot = slot
+          flist[#flist + 1] = ef
+        end
+      end
+    end
+    if #flist > 0 then filters = flist end
+  end
+  if not include_empty and bar == nil and not filters then
+    return nil
+  end
+  local rec = { sz = size }
+  if bar ~= nil then rec.bar = bar end
+  if filters then rec.flt = filters end
+  return rec
+end
+
+-- Canonical Factorio 2.1 module inventory define per entity type (for entity ghosts).
+local MODULE_INV_BY_TYPE = {
+  ["assembling-machine"] = defines.inventory.crafter_modules,
+  ["furnace"] = defines.inventory.crafter_modules,
+  ["rocket-silo"] = defines.inventory.crafter_modules,
+  ["beacon"] = defines.inventory.beacon_modules,
+  ["lab"] = defines.inventory.lab_modules,
+  ["mining-drill"] = defines.inventory.mining_drill_modules,
+  ["agricultural-tower"] = defines.inventory.agricultural_tower_modules,
+}
+
 -- Canonical Factorio 2.1 inventory mapping by entity type (zero alias duplication).
+-- Entry format: { key, defines.inventory.*, include_empty }.
 local EXTRA_INVENTORIES_BY_TYPE = {
   ["assembling-machine"] = {
-    { "in", defines.inventory.crafter_input },
-    { "out", defines.inventory.crafter_output },
-    { "trash", defines.inventory.crafter_trash },
-    { "dump", defines.inventory.assembling_machine_dump },
+    { "in", defines.inventory.crafter_input, true },
+    { "out", defines.inventory.crafter_output, true },
+    { "trash", defines.inventory.crafter_trash, false },
+    { "dump", defines.inventory.assembling_machine_dump, false },
   },
   ["furnace"] = {
-    { "in", defines.inventory.crafter_input },
-    { "out", defines.inventory.crafter_output },
-    { "trash", defines.inventory.crafter_trash },
+    { "in", defines.inventory.crafter_input, true },
+    { "out", defines.inventory.crafter_output, true },
+    { "trash", defines.inventory.crafter_trash, false },
   },
   ["rocket-silo"] = {
-    { "in", defines.inventory.crafter_input },
-    { "out", defines.inventory.crafter_output },
-    { "trash", defines.inventory.rocket_silo_trash },
-    { "rocket", defines.inventory.rocket_silo_rocket },
+    { "in", defines.inventory.crafter_input, true },
+    { "out", defines.inventory.crafter_output, true },
+    { "trash", defines.inventory.rocket_silo_trash, false },
+    { "rocket", defines.inventory.rocket_silo_rocket, true },
   },
   ["container"] = {
-    { "chest", defines.inventory.chest },
+    { "chest", defines.inventory.chest, true },
   },
   ["logistic-container"] = {
-    { "chest", defines.inventory.chest },
-    { "trash", defines.inventory.logistic_container_trash },
+    { "chest", defines.inventory.chest, true },
+    { "trash", defines.inventory.logistic_container_trash, false },
   },
   ["infinity-container"] = {
-    { "chest", defines.inventory.chest },
+    { "chest", defines.inventory.chest, true },
   },
   ["linked-container"] = {
-    { "chest", defines.inventory.linked_container_main },
+    { "chest", defines.inventory.linked_container_main, true },
   },
   ["proxy-container"] = {
-    { "chest", defines.inventory.proxy_main },
+    { "chest", defines.inventory.proxy_main, true },
   },
   ["cargo-wagon"] = {
-    { "chest", defines.inventory.cargo_wagon },
+    { "chest", defines.inventory.cargo_wagon, true },
   },
   ["infinity-cargo-wagon"] = {
-    { "chest", defines.inventory.cargo_wagon },
+    { "chest", defines.inventory.cargo_wagon, true },
   },
   ["artillery-wagon"] = {
-    { "ammo", defines.inventory.artillery_wagon_ammo },
+    { "ammo", defines.inventory.artillery_wagon_ammo, true },
   },
   ["car"] = {
-    { "chest", defines.inventory.car_trunk },
-    { "ammo", defines.inventory.car_ammo },
-    { "trash", defines.inventory.car_trash },
+    { "chest", defines.inventory.car_trunk, true },
+    { "ammo", defines.inventory.car_ammo, true },
+    { "trash", defines.inventory.car_trash, false },
   },
   ["spider-vehicle"] = {
-    { "chest", defines.inventory.spider_trunk },
-    { "ammo", defines.inventory.spider_ammo },
-    { "trash", defines.inventory.spider_trash },
+    { "chest", defines.inventory.spider_trunk, true },
+    { "ammo", defines.inventory.spider_ammo, true },
+    { "trash", defines.inventory.spider_trash, false },
   },
   ["roboport"] = {
-    { "robot", defines.inventory.roboport_robot },
-    { "mat", defines.inventory.roboport_material },
+    { "robot", defines.inventory.roboport_robot, true },
+    { "mat", defines.inventory.roboport_material, true },
   },
   ["lab"] = {
-    { "in", defines.inventory.lab_input },
-    { "trash", defines.inventory.lab_trash },
+    { "in", defines.inventory.lab_input, true },
+    { "trash", defines.inventory.lab_trash, false },
   },
   ["ammo-turret"] = {
-    { "ammo", defines.inventory.turret_ammo },
+    { "ammo", defines.inventory.turret_ammo, true },
   },
   ["artillery-turret"] = {
-    { "ammo", defines.inventory.artillery_turret_ammo },
+    { "ammo", defines.inventory.artillery_turret_ammo, true },
   },
   ["cargo-landing-pad"] = {
-    { "chest", defines.inventory.cargo_landing_pad_main },
-    { "trash", defines.inventory.cargo_landing_pad_trash },
+    { "chest", defines.inventory.cargo_landing_pad_main, true },
+    { "trash", defines.inventory.cargo_landing_pad_trash, false },
   },
   ["space-platform-hub"] = {
-    { "chest", defines.inventory.hub_main },
-    { "trash", defines.inventory.hub_trash },
+    { "chest", defines.inventory.hub_main, true },
+    { "trash", defines.inventory.hub_trash, false },
   },
   ["agricultural-tower"] = {
-    { "in", defines.inventory.agricultural_tower_input },
-    { "out", defines.inventory.agricultural_tower_output },
+    { "in", defines.inventory.agricultural_tower_input, true },
+    { "out", defines.inventory.agricultural_tower_output, true },
   },
   ["asteroid-collector"] = {
-    { "out", defines.inventory.asteroid_collector_output },
+    { "out", defines.inventory.asteroid_collector_output, true },
   },
 }
 
-local function extract_inventories(ent, etype)
+local function extract_inventories(ent, etype, is_ghost)
   local invs = {}
   local has_any = false
 
-  local mod_inv = safe_get(function() return ent.get_module_inventory() end, nil)
-  local e_mod = encode_inventory(mod_inv)
-  if e_mod then invs["mod"] = e_mod; has_any = true end
+  if is_ghost then
+    local gproto = safe_get(function() return ent.ghost_prototype end, nil)
+    if not gproto then return nil end
 
-  local fuel_inv = safe_get(function() return ent.get_fuel_inventory() end, nil)
-  local e_fuel = encode_inventory(fuel_inv)
-  if e_fuel then invs["fuel"] = e_fuel; has_any = true end
+    local mdef = MODULE_INV_BY_TYPE[etype]
+    if mdef ~= nil then
+      local e_mod = encode_ghost_inventory(ent, gproto, mdef, true)
+      if e_mod then invs["mod"] = e_mod; has_any = true end
+    end
 
-  local burnt_inv = safe_get(function() return ent.get_burnt_result_inventory() end, nil)
-  local e_burnt = encode_inventory(burnt_inv)
-  if e_burnt then invs["burnt"] = e_burnt; has_any = true end
+    if defines.inventory.fuel ~= nil then
+      local e_fuel = encode_ghost_inventory(ent, gproto, defines.inventory.fuel, true)
+      if e_fuel then invs["fuel"] = e_fuel; has_any = true end
+    end
 
-  local specs = EXTRA_INVENTORIES_BY_TYPE[etype]
-  if specs then
-    for i = 1, #specs do
-      local key = specs[i][1]
-      local def_id = specs[i][2]
-      if def_id ~= nil then
-        local inv = safe_get(function() return ent.get_inventory(def_id) end, nil)
-        local enc = encode_inventory(inv)
-        if enc then
-          invs[key] = enc
-          has_any = true
+    if defines.inventory.burnt_result ~= nil then
+      local e_burnt = encode_ghost_inventory(ent, gproto, defines.inventory.burnt_result, false)
+      if e_burnt then invs["burnt"] = e_burnt; has_any = true end
+    end
+
+    local specs = EXTRA_INVENTORIES_BY_TYPE[etype]
+    if specs then
+      for i = 1, #specs do
+        local key = specs[i][1]
+        local def_id = specs[i][2]
+        local inc_empty = specs[i][3] == true
+        if def_id ~= nil then
+          local enc = encode_ghost_inventory(ent, gproto, def_id, inc_empty)
+          if enc then
+            invs[key] = enc
+            has_any = true
+          end
+        end
+      end
+    end
+  else
+    local mod_inv = safe_get(function() return ent.get_module_inventory() end, nil)
+    local e_mod = encode_inventory(mod_inv, true)
+    if e_mod then invs["mod"] = e_mod; has_any = true end
+
+    local fuel_inv = safe_get(function() return ent.get_fuel_inventory() end, nil)
+    local e_fuel = encode_inventory(fuel_inv, true)
+    if e_fuel then invs["fuel"] = e_fuel; has_any = true end
+
+    local burnt_inv = safe_get(function() return ent.get_burnt_result_inventory() end, nil)
+    local e_burnt = encode_inventory(burnt_inv, false)
+    if e_burnt then invs["burnt"] = e_burnt; has_any = true end
+
+    local specs = EXTRA_INVENTORIES_BY_TYPE[etype]
+    if specs then
+      for i = 1, #specs do
+        local key = specs[i][1]
+        local def_id = specs[i][2]
+        local inc_empty = specs[i][3] == true
+        if def_id ~= nil then
+          local inv = safe_get(function() return ent.get_inventory(def_id) end, nil)
+          local enc = encode_inventory(inv, inc_empty)
+          if enc then
+            invs[key] = enc
+            has_any = true
+          end
         end
       end
     end
@@ -393,6 +510,10 @@ local function encode_logistic_sections(sections_obj)
           if sig then
             if lf.min ~= nil then sig.min = lf.min end
             if lf.max ~= nil then sig.max = lf.max end
+            if lf.import_from then
+              local imp = proto_name(lf.import_from)
+              if imp then sig.imp = imp end
+            end
             flist[#flist + 1] = sig
           end
         end
@@ -834,6 +955,58 @@ local function extract_fb_proto_meta(fb_proto)
     end
   end
   return out
+end
+
+-- Extract production_type (`"i"`, `"o"`, `"io"`), prototype filter, and volume from
+-- `ent.get_fluid_box_prototype(fi)` (handles single LuaFluidBoxPrototype or merged array).
+local function extract_fb_proto_info(fb_proto, quality)
+  if not fb_proto then return nil end
+  local list
+  if type(fb_proto) == "table" and fb_proto.valid == nil then
+    list = fb_proto
+  else
+    list = { fb_proto }
+  end
+  local has_in = false
+  local has_out = false
+  local filt_name = nil
+  local vol_sum = 0
+  for i = 1, #list do
+    local p = list[i]
+    if p and safe_get(function() return p.valid end, false) then
+      local pt = safe_get(function() return p.production_type end, nil)
+      if pt == "input" then
+        has_in = true
+      elseif pt == "output" then
+        has_out = true
+      elseif pt == "input-output" or pt == "input-output-2" then
+        has_in = true
+        has_out = true
+      end
+      if not filt_name then
+        local pf = safe_get(function() return p.filter end, nil)
+        if pf and pf.name then filt_name = pf.name end
+      end
+      local v = safe_get(function() return p.get_volume(quality) end, nil)
+      if v and v > 0 then vol_sum = vol_sum + v end
+    end
+  end
+  local prod = nil
+  if has_in and has_out then
+    prod = "io"
+  elseif has_in then
+    prod = "i"
+  elseif has_out then
+    prod = "o"
+  end
+  if prod or filt_name or vol_sum > 0 then
+    return {
+      prod = prod,
+      filt = filt_name,
+      cap = vol_sum > 0 and vol_sum or nil,
+    }
+  end
+  return nil
 end
 
 local function flow_dir_code(fd)
@@ -1452,7 +1625,7 @@ local function export_surface(surface, space_meta)
           end
 
           -- Inventories (non-duplicated 2.1 canonical defines; also captures ghost bar/slot filters)
-          local invs = extract_inventories(ent, eff_type)
+          local invs = extract_inventories(ent, eff_type, is_ghost)
           if invs then rec.inv = invs end
 
           -- Burner active item (real entities only)
@@ -1489,7 +1662,13 @@ local function export_surface(surface, space_meta)
             for fi = 1, fcount do
               local f = not is_ghost and safe_get(function() return ent.get_fluid(fi) end, nil) or nil
               local filt = safe_get(function() return ent.get_fluid_filter(fi) end, nil)
-              local filt_name = (filt and filt.name) or (fi == 1 and inf_filt) or nil
+              local fb_proto = nil
+              local fb_info = nil
+              if not is_plain_pipe and not is_ptg then
+                fb_proto = safe_get(function() return ent.get_fluid_box_prototype(fi) end, nil)
+                fb_info = extract_fb_proto_info(fb_proto, ent.quality)
+              end
+              local filt_name = (filt and filt.name) or (fi == 1 and inf_filt) or (fb_info and fb_info.filt) or nil
               local seg_id = nil
               if not is_ghost and safe_get(function() return ent.has_fluid_segment(fi) end, false) then
                 seg_id = safe_get(function() return ent.get_fluid_segment_id(fi) end, nil)
@@ -1503,6 +1682,11 @@ local function export_surface(surface, space_meta)
                       amt = sf and r3(sf.amount) or 0,
                       temp = sf and r3(sf.temperature) or nil,
                       cap = scap and r3(scap) or nil,
+                    }
+                  elseif eff_type == "storage-tank" and scap and scap > 0 then
+                    fluid_segments[seg_id] = {
+                      amt = 0,
+                      cap = r3(scap),
                     }
                   end
                 end
@@ -1546,7 +1730,6 @@ local function export_surface(surface, space_meta)
                 end
                 rec.ptg_c = ptg_c
               elseif not is_plain_pipe and not is_ptg and pconns and #pconns > 0 then
-                local fb_proto = safe_get(function() return ent.get_fluid_box_prototype(fi) end, nil)
                 local pmeta = extract_fb_proto_meta(fb_proto)
                 local fallback_pi = (pmeta and pmeta[1] and pmeta[1].pi) or 0
                 local out_pc = {}
@@ -1573,8 +1756,15 @@ local function export_surface(surface, space_meta)
                 if #out_pc > 0 then pc_list = out_pc end
               end
 
-              if f or filt_name or (seg_id and fluid_segments[seg_id]) or pc_list then
-                local cap = safe_get(function() return ent.get_fluid_capacity(fi) end, nil)
+              local cap = safe_get(function() return ent.get_fluid_capacity(fi) end, nil)
+              if (not cap or cap <= 0) and fb_info and fb_info.cap then
+                cap = fb_info.cap
+              end
+              if (not cap or cap <= 0) and is_ghost and fcount == 1 then
+                cap = safe_get(function() return ent.ghost_prototype and ent.ghost_prototype.get_fluid_capacity(ent.quality) or nil end, nil)
+              end
+
+              if f or filt_name or (seg_id and fluid_segments[seg_id]) or pc_list or (not is_plain_pipe and not is_ptg and cap and cap > 0) then
                 local frec = { i = fi }
                 if f then
                   frec.name = f.name
@@ -1583,6 +1773,7 @@ local function export_surface(surface, space_meta)
                 end
                 if cap and cap > 0 then frec.cap = r3(cap) end
                 if filt_name then frec.filt = filt_name end
+                if fb_info and fb_info.prod then frec.prod = fb_info.prod end
                 if seg_id and fluid_segments[seg_id] then frec.seg = seg_id end
                 if pc_list then frec.pc = pc_list end
                 flist[#flist + 1] = frec
@@ -1603,6 +1794,63 @@ local function export_surface(surface, space_meta)
               if sfn then
                 rec.sfilt = (sfq and sfq ~= "normal") and { sfn, sfq } or sfn
               end
+            end
+            if eff_type == "logistic-container" then
+              if safe_get(function() return ent.request_from_buffers end, false) then
+                rec.rfb = true
+              end
+            end
+          end
+
+          -- Special containers (infinity, linked, proxy)
+          if eff_type == "infinity-container" or eff_type == "infinity-cargo-wagon" then
+            local inf_flts = safe_get(function() return ent.infinity_container_filters end, nil)
+            local rm_unfilt = safe_get(function() return ent.remove_unfiltered_items end, false)
+            local flt_out = nil
+            if inf_flts and #inf_flts > 0 then
+              flt_out = {}
+              for ii = 1, #inf_flts do
+                local iflt = inf_flts[ii]
+                if iflt and iflt.name then
+                  local row = {
+                    name = iflt.name,
+                    count = iflt.count or 0,
+                    mode = iflt.mode or "at-least",
+                  }
+                  local iq = proto_name(iflt.quality)
+                  if iq and iq ~= "normal" then row.quality = iq end
+                  if iflt.index then row.idx = iflt.index end
+                  flt_out[#flt_out + 1] = row
+                end
+              end
+              if #flt_out == 0 then flt_out = nil end
+            end
+            if flt_out or rm_unfilt then
+              local inf_rec = {}
+              if rm_unfilt then inf_rec.rm = true end
+              if flt_out then inf_rec.flt = flt_out end
+              rec.inf = inf_rec
+            end
+          elseif eff_type == "linked-container" then
+            local lid = safe_get(function() return ent.link_id end, nil)
+            if lid ~= nil then rec.lid = lid end
+          elseif not is_ghost and eff_type == "proxy-container" then
+            local pt = safe_get(function() return ent.proxy_target_entity end, nil)
+            local pi = safe_get(function() return ent.proxy_target_inventory end, nil)
+            if (pt and pt.valid) or pi ~= nil then
+              local prx = {}
+              if pt and pt.valid then
+                if pt.unit_number then prx.u = pt.unit_number end
+                prx.n = pt.name
+                if pt.position then
+                  prx.x = r3(pt.position.x)
+                  prx.y = r3(pt.position.y)
+                end
+              end
+              if pi ~= nil then
+                prx.inv = INV_DEF_NAMES[pi] or tostring(pi)
+              end
+              rec.prx = prx
             end
           end
 

@@ -476,6 +476,14 @@
     gap: 6px;
   }
 
+  .insp-loading {
+    font-size: 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px dashed var(--border);
+  }
+
   .insp-section {
     display: flex;
     flex-direction: column;
@@ -553,15 +561,16 @@
     object-fit: contain;
   }
 
-  /* Progress & Fluid Bars */
+  /* Progress & Fluid Bars (native <progress> with separate vendor pseudo-elements) */
   .bar-row {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
   }
 
   .bar-label {
     display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
     font-size: 12px;
@@ -581,7 +590,125 @@
     background: var(--accent);
   }
 
-  /* Factorio Inventory Slot Grid */
+  .cap-summary {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  .cap-text {
+    font-weight: 600;
+  }
+
+  .cap-bar-wrap {
+    display: flex;
+    align-items: stretch;
+    block-size: 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--slot-bg);
+    overflow: clip;
+  }
+
+  .cap-progress {
+    appearance: none;
+    -webkit-appearance: none;
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    min-inline-size: 0;
+    border: 0 solid;
+    margin: 0;
+    background: var(--slot-bg);
+    overflow: clip;
+    --progress-bar-fill: var(--accent);
+  }
+
+  .fluid-progress {
+    block-size: 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+  }
+
+  .cap-progress-sm {
+    block-size: 6px;
+  }
+
+  .cap-progress::-webkit-progress-bar {
+    background: var(--slot-bg);
+  }
+
+  .cap-progress::-webkit-progress-value {
+    background: var(--progress-bar-fill, var(--accent));
+  }
+
+  .cap-progress::-moz-progress-bar {
+    background: var(--progress-bar-fill, var(--accent));
+  }
+
+  .cap-blocked-zone {
+    display: block;
+    block-size: 100%;
+    background: repeating-linear-gradient(
+      -45deg,
+      color-mix(in oklab, var(--danger) 42%, var(--slot-bg)),
+      color-mix(in oklab, var(--danger) 42%, var(--slot-bg)) 3px,
+      color-mix(in oklab, var(--danger) 18%, var(--slot-bg)) 3px,
+      color-mix(in oklab, var(--danger) 18%, var(--slot-bg)) 6px
+    );
+    border-inline-start: 1px solid color-mix(in oklab, var(--danger) 75%, transparent);
+  }
+
+  .pipeline-row {
+    padding-inline-start: 8px;
+    border-inline-start: 2px solid var(--border);
+    font-size: 11.5px;
+  }
+
+  /* Factorio Inventory Summary & 10-Column Slot Grid */
+  .inv-head-pill {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text);
+    background: var(--slot-bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 1px 7px;
+    white-space: nowrap;
+  }
+
+  .inv-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .inv-totals {
+    display: flex;
+    flex-wrap: wrap;
+    flex-wrap: balance;
+    gap: 5px;
+  }
+
+  .inv-total-chip {
+    max-inline-size: 100%;
+  }
+
+  .inv-total-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-inline-size: 150px;
+  }
+
+  .inv-total-qty {
+    font-weight: 700;
+  }
+
   .inv-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
@@ -626,6 +753,238 @@
     inline-size: 7px;
     block-size: 7px;
     border-radius: 50%;
+  }
+
+  .slot-grid {
+    --slot-size: 32px;
+    --slot-gap: 3px;
+    display: grid;
+    grid-template-columns: repeat(var(--slot-cols, 10), minmax(0, 1fr));
+    gap: var(--slot-gap);
+    padding: 4px;
+    inline-size: min(
+      100%,
+      calc(var(--slot-cols, 10) * var(--slot-size) + (var(--slot-cols, 10) - 1) * var(--slot-gap) + 10px)
+    );
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--bg) 55%, var(--slot-bg));
+    border: 1px solid var(--border);
+  }
+
+  .slot-grid.is-compact {
+    flex-shrink: 0;
+  }
+
+  .inv-compact-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .inv-compact-row .inv-totals {
+    flex: 1 1 140px;
+    min-inline-size: 0;
+  }
+
+  .inv-empty-note {
+    font-size: 12px;
+  }
+
+  .slot-cell {
+    position: relative;
+    aspect-ratio: 1;
+    min-inline-size: 0;
+    border-radius: 4px;
+    background: var(--slot-bg);
+    border: 1px solid var(--border);
+    display: grid;
+    place-items: center;
+    padding: 2px;
+    overflow: hidden;
+  }
+
+  .slot-cell.is-empty {
+    background: color-mix(in srgb, var(--slot-bg) 75%, var(--bg));
+    border-color: color-mix(in srgb, var(--border) 70%, transparent);
+  }
+
+  .slot-cell.is-filtered {
+    background: color-mix(in oklab, var(--info-soft) 72%, var(--slot-bg));
+    border-color: color-mix(in oklab, var(--info) 65%, var(--border));
+  }
+
+  .slot-cell.is-blocked {
+    background: repeating-linear-gradient(
+      -45deg,
+      color-mix(in oklab, var(--danger-soft) 95%, var(--slot-bg)),
+      color-mix(in oklab, var(--danger-soft) 95%, var(--slot-bg)) 4px,
+      color-mix(in oklab, var(--danger) 24%, var(--slot-bg)) 4px,
+      color-mix(in oklab, var(--danger) 24%, var(--slot-bg)) 8px
+    );
+    border-color: color-mix(in oklab, var(--danger) 68%, var(--border));
+  }
+
+  .slot-cell img {
+    inline-size: 80%;
+    block-size: 80%;
+    max-inline-size: 24px;
+    max-block-size: 24px;
+    object-fit: contain;
+    pointer-events: none;
+  }
+
+  .slot-filter-ghost {
+    opacity: 0.48;
+    filter: saturate(0.75);
+  }
+
+  .slot-count {
+    position: absolute;
+    inset-block-end: 1px;
+    inset-inline-end: 1px;
+    z-index: 2;
+    font-size: 9.5px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    line-height: 1;
+    padding: 1px 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    color: var(--text);
+    pointer-events: none;
+  }
+
+  .slot-qual {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--bg) 70%, transparent);
+  }
+
+  .slot-blocked-mark {
+    position: absolute;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--danger);
+    opacity: 0.85;
+    pointer-events: none;
+  }
+
+  .slot-blocked-corner {
+    position: absolute;
+    inset-block-start: 1px;
+    inset-inline-end: 2px;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1;
+    color: var(--danger);
+    pointer-events: none;
+  }
+
+  .slot-meter {
+    position: absolute;
+    inset-inline: 2px;
+    inset-block-end: 2px;
+    block-size: 2.5px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .slot-health {
+    inset-block-end: 5px;
+  }
+
+  .slot-meter-fill {
+    display: block;
+    block-size: 100%;
+    background: var(--ok);
+  }
+
+  .slot-health .slot-meter-fill {
+    background: var(--warn);
+  }
+
+  .slot-grid-scroll {
+    max-block-size: 320px;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+    margin-block-start: 6px;
+  }
+
+  .inv-filter-summary {
+    display: flex;
+    flex-wrap: wrap;
+    flex-wrap: balance;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .inv-filter-label {
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  /* Train Carriage Consist Switcher */
+  .train-consist {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .carriage-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-block-size: 28px;
+    padding-block: 3px;
+    padding-inline: 7px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--slot-bg);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .carriage-btn img {
+    inline-size: 18px;
+    block-size: 18px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+
+  .carriage-idx {
+    color: var(--text-muted);
+    font-size: 10.5px;
+  }
+
+  .carriage-btn.is-current {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    cursor: default;
+  }
+
+  .carriage-btn.is-current .carriage-idx {
+    color: inherit;
+  }
+
+  @media (hover: hover) {
+    .carriage-btn:not(.is-current):hover {
+      border-color: var(--accent);
+      background: var(--surface-hover);
+    }
   }
 
   /* Key-Value & Lists */
@@ -728,10 +1087,36 @@
 
   details.insp-details summary {
     cursor: pointer;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 12px;
     font-weight: 600;
     color: var(--text-muted);
-    padding-block: 3px;
+    padding-block: 4px;
+    min-block-size: 28px;
+  }
+
+  details.insp-details summary::-webkit-details-marker {
+    display: none;
+  }
+
+  details.insp-details summary::before {
+    content: "▸";
+    display: inline-block;
+    font-size: 11px;
+    line-height: 1;
+  }
+
+  details.insp-details[open] > summary::before {
+    transform: rotate(90deg);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    details.insp-details summary::before {
+      transition: transform 0.16s ease-out;
+    }
   }
 
   @media (max-width: 900px) {
@@ -747,11 +1132,29 @@
   }
 
   @media (forced-colors: active) {
-    .ctrl-btn[aria-pressed="true"] {
+    .ctrl-btn[aria-pressed="true"],
+    .carriage-btn.is-current {
       outline: 2px solid Highlight;
     }
     .badge-ghost {
       border-color: CanvasText;
+    }
+    .cap-progress::-webkit-progress-value {
+      background: Highlight;
+    }
+    .cap-progress::-moz-progress-bar {
+      background: Highlight;
+    }
+    .cap-blocked-zone {
+      background: Canvas;
+      border-inline-start: 2px dashed CanvasText;
+    }
+    .slot-cell.is-blocked {
+      background: Canvas;
+      border: 2px dashed CanvasText;
+    }
+    .slot-cell.is-filtered {
+      border: 2px solid Highlight;
     }
   }
 }

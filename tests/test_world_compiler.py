@@ -1395,6 +1395,196 @@ def test_world_compiler_routes_space_age_plants_into_tree_layer(tmp_path: Path) 
     assert '"legacy-curved-rail": 30' in spatial_js
 
 
+def test_compile_world_storage_slots_stack_sizes_empty_fluids_and_train_consist(tmp_path: Path) -> None:
+    """Verify item stack_size (ss), inv.sl, rfb/inf/lid/prx, empty non-pipe fluids, and train car_list."""
+    from PIL import Image
+
+    fdir = tmp_path / "factorio"
+    (fdir / "data" / "base").mkdir(parents=True)
+
+    raw_dir = tmp_path / "raw"
+    world_dir = raw_dir / "world"
+    icons_dir = raw_dir / "icons"
+    world_dir.mkdir(parents=True)
+    for sub in ("item", "entity"):
+        (icons_dir / sub).mkdir(parents=True)
+    for icon_rel in (
+        "item/iron-plate.png",
+        "item/firearm-magazine.png",
+        "item/speed-module.png",
+        "item/automation-science-pack.png",
+        "item/copper-plate.png",
+        "item/steel-plate.png",
+        "entity/steel-chest.png",
+    ):
+        Image.new("RGBA", (32, 32), (180, 140, 80, 255)).save(icons_dir / icon_rel, format="PNG")
+
+    (tmp_path / "store.json").write_text(
+        json.dumps({"save_filename": "storage.zip", "mods_hash": "stor12345678"}),
+        encoding="utf-8",
+    )
+    data_raw = {
+        "tile": {"grass-1": {"map_color": [55, 85, 40]}},
+        "item": {
+            "iron-plate": {"name": "iron-plate", "type": "item", "stack_size": 100},
+            "copper-plate": {"name": "copper-plate", "type": "item", "stack_size": 100},
+            "steel-plate": {"name": "steel-plate", "type": "item", "stack_size": 100},
+        },
+        "ammo": {"firearm-magazine": {"name": "firearm-magazine", "type": "ammo", "stack_size": 200}},
+        "module": {"speed-module": {"name": "speed-module", "type": "module", "stack_size": 50}},
+        "tool": {"automation-science-pack": {"name": "automation-science-pack", "type": "tool", "stack_size": 200}},
+        "container": {"steel-chest": {"selection_box": [[-0.5, -0.5], [0.5, 0.5]]}},
+        "logistic-container": {"requester-chest": {"selection_box": [[-0.5, -0.5], [0.5, 0.5]]}},
+        "infinity-container": {"infinity-chest": {"selection_box": [[-0.5, -0.5], [0.5, 0.5]]}},
+        "linked-container": {"linked-chest": {"selection_box": [[-0.5, -0.5], [0.5, 0.5]]}},
+        "proxy-container": {"proxy-container": {"selection_box": [[-0.5, -0.5], [0.5, 0.5]]}},
+        "storage-tank": {"storage-tank": {"selection_box": [[-1.5, -1.5], [1.5, 1.5]]}},
+        "pipe": {"pipe": {"selection_box": [[-0.5, -0.5], [0.5, 0.5]]}},
+        "locomotive": {"locomotive": {"selection_box": [[-1, -3], [1, 3]]}},
+        "cargo-wagon": {"cargo-wagon": {"selection_box": [[-1, -3], [1, 3]]}},
+        "fluid-wagon": {"fluid-wagon": {"selection_box": [[-1, -3], [1, 3]]}},
+    }
+    (raw_dir / "data-raw-dump.json").write_text(json.dumps(data_raw), encoding="utf-8")
+    (world_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "game_tick": 60,
+                "ticks_played": 60,
+                "seed": 1,
+                "game_version": "2.1.28",
+                "active_mods": {"base": "2.1.28"},
+                "surfaces": [
+                    {
+                        "index": 1,
+                        "name": "nauvis",
+                        "localised_name": "Nauvis",
+                        "is_planet": True,
+                        "world_min": [0, 0],
+                        "world_max": [64, 64],
+                        "tile_palette": ["grass-1"],
+                        "decorative_palette": [],
+                        "stations": [],
+                        "tags": [],
+                        "logistic_networks": [],
+                        "fluid_segments": {"99": {"amt": 0, "cap": 50000}},
+                        "trains": [
+                            {
+                                "id": 42,
+                                "state": "wait_station",
+                                "cars": [201, 202, 203],
+                                "it": [["iron-plate", 200]],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (world_dir / "s1_tiles.jsonl").write_text(json.dumps({"cx": 0, "cy": 0, "rle": [[0, 1024]]}) + "\n", encoding="utf-8")
+    (world_dir / "s1_decoratives.jsonl").write_text("", encoding="utf-8")
+    (world_dir / "s1_wires.jsonl").write_text("", encoding="utf-8")
+
+    ents = [
+        # Chest with per-slot stack items (some ONLY in sl to test Pass 1 icon registration)
+        {
+            "u": 101,
+            "n": "steel-chest",
+            "t": "container",
+            "x": 2.5,
+            "y": 2.5,
+            "inv": {
+                "chest": {
+                    "sz": 48,
+                    "bar": 10,
+                    "it": [["iron-plate", 100], ["firearm-magazine", 50], ["speed-module", 4], ["automation-science-pack", 20]],
+                    "sl": [
+                        [1, "iron-plate", 100],
+                        [2, "firearm-magazine", 50],
+                        [3, "speed-module", 4],
+                        [4, "automation-science-pack", 20],
+                        [5, "copper-plate", 10],
+                    ],
+                }
+            },
+        },
+        # Requester with rfb
+        {"u": 102, "n": "requester-chest", "t": "logistic-container", "x": 4.5, "y": 2.5, "rfb": True, "inv": {"chest": {"sz": 48}}},
+        # Infinity container with filter item ONLY referenced in inf.flt
+        {
+            "u": 103,
+            "n": "infinity-chest",
+            "t": "infinity-container",
+            "x": 6.5,
+            "y": 2.5,
+            "inf": {"rm": True, "flt": [{"name": "steel-plate", "count": 500, "mode": "at-least"}]},
+            "inv": {"chest": {"sz": 48}},
+        },
+        # Linked container & proxy container
+        {"u": 104, "n": "linked-chest", "t": "linked-container", "x": 8.5, "y": 2.5, "lid": 7, "inv": {"chest": {"sz": 16}}},
+        {
+            "u": 105,
+            "n": "proxy-container",
+            "t": "proxy-container",
+            "x": 10.5,
+            "y": 2.5,
+            "prx": {"u": 101, "n": "steel-chest", "x": 2.5, "y": 2.5, "inv": "chest"},
+        },
+        # Empty storage tank (cap>0, no fluid) + empty plain pipe (cap>0, must NOT retain empty fl in detail)
+        {
+            "u": 106,
+            "n": "storage-tank",
+            "t": "storage-tank",
+            "x": 15.5,
+            "y": 5.5,
+            "fl": [{"i": 1, "cap": 25000, "prod": "io", "seg": 99, "pc": [[15.5, 4.5, 15.5, 3.5, "b", 1, 0, 1]]}],
+        },
+        {"u": 107, "n": "pipe", "t": "pipe", "x": 15.5, "y": 3.5, "fl": [{"i": 1, "cap": 100}]},
+        # Train carriages (loco + cargo wagon + empty fluid wagon)
+        {"u": 201, "n": "locomotive", "t": "locomotive", "x": 20.0, "y": 20.0, "tid": 42, "inv": {"fuel": {"sz": 3}}},
+        {"u": 202, "n": "cargo-wagon", "t": "cargo-wagon", "x": 27.0, "y": 20.0, "tid": 42, "inv": {"chest": {"sz": 40}}},
+        {"u": 203, "n": "fluid-wagon", "t": "fluid-wagon", "x": 34.0, "y": 20.0, "tid": 42, "fl": [{"i": 1, "cap": 50000}]},
+    ]
+    (world_dir / "s1_entities.jsonl").write_text("\n".join(json.dumps(e) for e in ents) + "\n", encoding="utf-8")
+
+    res = compile_world(data_dir=tmp_path, factorio_dir=fdir)
+    protos = json.loads((res.compiled_dir / "prototypes.json").read_text(encoding="utf-8"))
+    manifest = json.loads((res.compiled_dir / "manifest.json").read_text(encoding="utf-8"))
+    detail = json.loads((res.compiled_dir / "s1" / "d_0_0.json").read_text(encoding="utf-8"))
+
+    # Item stack sizes populated across item, ammo, module, tool categories
+    assert protos["items"]["iron-plate"]["ss"] == 100
+    assert protos["items"]["firearm-magazine"]["ss"] == 200
+    assert protos["items"]["speed-module"]["ss"] == 50
+    assert protos["items"]["automation-science-pack"]["ss"] == 200
+    # Pass 1 registered icons from inv.sl (copper-plate), inf.flt (steel-plate), and prx.n (steel-chest)
+    assert "item:copper-plate" in protos["icon_paths"]
+    assert "item:steel-plate" in protos["icon_paths"]
+    assert "entity:steel-chest" in protos["icon_paths"]
+
+    # Detail payloads pass through sl, rfb, inf, lid, prx
+    assert detail["101"]["inv"]["chest"]["sl"][0] == [1, "iron-plate", 100]
+    assert detail["102"]["rfb"] is True
+    assert detail["103"]["inf"] == {"rm": True, "flt": [{"name": "steel-plate", "count": 500, "mode": "at-least"}]}
+    assert detail["104"]["lid"] == 7
+    assert detail["105"]["prx"] == {"u": 101, "n": "steel-chest", "x": 2.5, "y": 2.5, "inv": "chest"}
+
+    # Empty non-pipe storage tank & fluid wagon keep fl (with pc stripped), empty plain pipe omits fl
+    assert detail["106"]["fl"] == [{"i": 1, "cap": 25000, "prod": "io", "seg": 99}]
+    assert "107" not in detail or "fl" not in detail["107"]
+    assert detail["203"]["fl"] == [{"i": 1, "cap": 50000}]
+
+    # Train consist enriched with car_list from unit_pos
+    tr42 = manifest["surfaces"][0]["trains"]["42"]
+    assert tr42["car_list"] == [
+        [201, "locomotive", "locomotive", 20.0, 20.0],
+        [202, "cargo-wagon", "cargo-wagon", 27.0, 20.0],
+        [203, "fluid-wagon", "fluid-wagon", 34.0, 20.0],
+    ]
+
+
+
 
 
 

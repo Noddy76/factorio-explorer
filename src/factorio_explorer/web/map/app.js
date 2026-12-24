@@ -279,14 +279,15 @@ export async function mountFactoryMap(rootEl, config) {
       },
     };
 
-    renderInspector(inspectorContent, hit, null, inspCtx);
+    const hasDetail = Boolean((ent[5] || 0) & 4);
+    renderInspector(inspectorContent, hit, null, { ...inspCtx, loadingDetail: hasDetail });
     syncUrl();
 
     const detail = await store.getEntityDetail(ent);
     // Ensure selection hasn't changed while detail loaded
     if (renderer.selectedEntity === ent) {
       renderer.setSelection(ent, detail);
-      renderInspector(inspectorContent, hit, detail, inspCtx);
+      renderInspector(inspectorContent, hit, detail, { ...inspCtx, loadingDetail: false });
     }
   };
 
