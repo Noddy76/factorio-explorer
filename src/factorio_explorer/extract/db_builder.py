@@ -34,6 +34,7 @@ _ITEM_SUBTYPES = (
     "module",
     "rail-planner",
     "repair-tool",
+    "space-platform-starter-pack",
 )
 
 _MACHINE_TYPES = (
@@ -44,6 +45,13 @@ _MACHINE_TYPES = (
     "generator",
     "offshore-pump",
     "rocket-silo",
+    "reactor",
+    "fusion-reactor",
+    "fusion-generator",
+    "agricultural-tower",
+    "asteroid-collector",
+    "lightning-attractor",
+    "thruster",
 )
 
 _LOGISTICS_TYPES = (
@@ -64,7 +72,7 @@ _VOID_CATEGORIES: dict[str, str] = {
     "py-incineration": "incineration",
 }
 
-DB_SCHEMA_VERSION = "6"
+DB_SCHEMA_VERSION = "7"
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = OFF;
@@ -79,7 +87,8 @@ CREATE TABLE mods (
     version TEXT NOT NULL,
     source TEXT NOT NULL,
     crc TEXT NOT NULL,
-    active_in_save INTEGER NOT NULL
+    active_in_save INTEGER NOT NULL,
+    requested_version TEXT
 );
 
 CREATE TABLE startup_settings (
@@ -677,6 +686,8 @@ def build_sqlite_db(
     icons_dir: Path | None,
     db_path: Path,
     force_name: str = "player",
+    migration_report: dict[str, Any] | None = None,
+    target_factorio_version: str | None = None,
 ) -> Path:
     """Normalize Factorio raw exports into a compact, indexed SQLite database."""
     raw: dict[str, Any] = json.loads(data_raw_path.read_text(encoding="utf-8"))
@@ -710,12 +721,25 @@ def build_sqlite_db(
     try:
         conn.executescript(SCHEMA_SQL)
 
-        # 1. Meta
+        # 1. Meta (including tile-derived offshore-pumpable fluids & optional migration provenance)
         st_save = header.save_path.stat()
         mods_fingerprint = json.dumps(
             [[rm.spec.name, rm.spec.version_str] for rm in sorted(resolved_mods, key=lambda x: x.spec.name)],
             separators=(",", ":"),
         )
+        fluid_protos = raw.get("fluid") or {}
+        pumpable_fluids = sorted(
+            {
+                str(tproto["fluid"])
+                for tproto in (raw.get("tile") or {}).values()
+                if isinstance(tproto, dict)
+                and isinstance(tproto.get("fluid"), str)
+                and tproto["fluid"] in fluid_protos
+            }
+        )
+        if not pumpable_fluids and "water" in fluid_protos:
+            pumpable_fluids = ["water"]
+
         meta_rows = [
             ("save_filename", header.save_path.name),
             ("save_path", str(header.save_path)),
@@ -729,14 +753,19 @@ def build_sqlite_db(
             ("extracted_at", datetime.now(timezone.utc).isoformat()),
             ("icons_dir", str(icons_dir) if icons_dir else ""),
             ("mods_fingerprint", mods_fingerprint),
+            ("pumpable_fluids_json", json.dumps(pumpable_fluids, separators=(",", ":"))),
             ("db_schema_version", DB_SCHEMA_VERSION),
         ]
+        if target_factorio_version:
+            meta_rows.append(("target_factorio_version", str(target_factorio_version)))
+        if migration_report:
+            meta_rows.append(("migration_report_json", json.dumps(migration_report, separators=(",", ":"))))
         conn.executemany("INSERT INTO meta (key, value) VALUES (?, ?)", meta_rows)
 
         # 2. Mods
         live_mods: dict[str, str] = state.get("active_mods") or {}
         conn.executemany(
-            "INSERT INTO mods (name, version, source, crc, active_in_save) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO mods (name, version, source, crc, active_in_save, requested_version) VALUES (?, ?, ?, ?, ?, ?)",
             [
                 (
                     rm.spec.name,
@@ -744,6 +773,7 @@ def build_sqlite_db(
                     rm.source,
                     f"{rm.spec.crc:08x}",
                     1 if rm.spec.name in live_mods else 0,
+                    rm.requested_version_str,
                 )
                 for rm in resolved_mods
             ],
@@ -1212,26 +1242,36 @@ def build_sqlite_db(
                     continue
                 es = proto.get("energy_source") or {}
                 es_type = es.get("type")
-                usage_w = parse_energy_value(proto.get("energy_usage") or proto.get("energy_consumption"))
+                usage_w = parse_energy_value(
+                    proto.get("energy_usage")
+                    or proto.get("energy_consumption")
+                    or proto.get("consumption")
+                    or proto.get("power_input")
+                    or proto.get("passive_energy_usage")
+                )
                 drain_w = parse_energy_value(es.get("drain"))
 
                 fuel_cats = _extract_fuel_categories(es, default_chemical=(es_type == "burner"))
 
                 es_fluid_box = es.get("fluid_box") or {}
                 fuel_fluid_filter = es_fluid_box.get("filter") if isinstance(es_fluid_box, dict) else None
-                proto_in_fb = proto.get("fluid_box") or {}
+                proto_in_fb = proto.get("fluid_box") or proto.get("input_fluid_box") or proto.get("fuel_fluid_box") or {}
                 input_fluid_filter = proto_in_fb.get("filter") if isinstance(proto_in_fb, dict) else None
                 proto_out_fb = proto.get("output_fluid_box") or {}
                 output_fluid_filter = proto_out_fb.get("filter") if isinstance(proto_out_fb, dict) else None
 
-                is_gen = mtype == "generator"
+                is_gen = mtype in ("generator", "fusion-generator")
                 burns_fluid = 1 if (proto.get("burns_fluid") if is_gen else es.get("burns_fluid")) else 0
                 scale_fluid_usage = (
                     1 if (proto.get("scale_fluid_usage") if is_gen else es.get("scale_fluid_usage")) else 0
                 )
                 fluid_usage_per_tick = (
-                    proto.get("fluid_usage_per_tick") if is_gen else es.get("fluid_usage_per_tick")
+                    proto.get("fluid_usage_per_tick")
+                    if is_gen
+                    else es.get("fluid_usage_per_tick")
                 )
+                if fluid_usage_per_tick is None and proto.get("max_fluid_usage") is not None:
+                    fluid_usage_per_tick = proto.get("max_fluid_usage")
                 effectivity = (
                     proto.get("effectivity")
                     if (is_gen and proto.get("effectivity") is not None)

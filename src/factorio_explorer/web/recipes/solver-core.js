@@ -162,6 +162,7 @@
   }
 
   function isRecyclingRecipe(r) {
+    if (r.isPrimaryRawRecycling) return false;
     if (r.sg === "recycling" || r.pc === "recycling") return true;
     if (r.sg == null) {
       if (r.pc === "hard-recycling" && !r.n.startsWith("landfill-")) return true;
@@ -232,6 +233,11 @@
     "production-science-pack",
     "utility-science-pack",
     "space-science-pack",
+    "metallurgic-science-pack",
+    "agricultural-science-pack",
+    "electromagnetic-science-pack",
+    "cryogenic-science-pack",
+    "promethium-science-pack",
   ];
 
   const SCIENCE_PACK_SHORT = {
@@ -242,6 +248,11 @@
     "production-science-pack": "Production",
     "utility-science-pack": "Utility",
     "space-science-pack": "Space",
+    "metallurgic-science-pack": "Metallurgic",
+    "agricultural-science-pack": "Agricultural",
+    "electromagnetic-science-pack": "Electromagnetic",
+    "cryogenic-science-pack": "Cryogenic",
+    "promethium-science-pack": "Promethium",
   };
 
   const ABUNDANT_UTILITY_FLUIDS = new Set([
@@ -392,6 +403,29 @@
         const ik = rec.ingKeys[0];
         if (!voidRecipesByItem.has(ik)) {
           voidRecipesByItem.set(ik, rec);
+        }
+      }
+    }
+
+    // Mark primary raw-resource recycling recipes (e.g. Fulgora `scrap-recycling`), whose sole input
+    // is a raw mineable resource not crafted by any normal recipe and which yields distinct products.
+    const rawResourceSet = new Set(proto.raw_resources || []);
+    const normalProducedKeys = new Set();
+    for (const rec of allRecipesList) {
+      if (rec.h || rec.v || rec.pc === "recycling" || rec.sg === "recycling") continue;
+      for (const pk of rec.prodKeys) {
+        normalProducedKeys.add(pk);
+      }
+    }
+    for (const rec of allRecipesList) {
+      if ((rec.pc === "recycling" || rec.sg === "recycling") && rec.ingKeys.length === 1) {
+        const soleIn = rec.ingKeys[0];
+        if (
+          rawResourceSet.has(soleIn) &&
+          !normalProducedKeys.has(soleIn) &&
+          rec.prodKeys.some((pk) => pk !== soleIn)
+        ) {
+          rec.isPrimaryRawRecycling = true;
         }
       }
     }

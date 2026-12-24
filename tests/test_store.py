@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 from factorio_explorer.extract.db_builder import DB_SCHEMA_VERSION, build_sqlite_db
+from factorio_explorer.extract.mod_resolver import ModOptions
 from factorio_explorer.extract.save_header import ModSpec, ResolvedMod, SaveHeader
 from factorio_explorer.extract.store import (
     EXPORTER_SCHEMA_VERSION,
@@ -84,6 +85,8 @@ def test_slugify_and_store_freshness_checks(tmp_path: Path) -> None:
     assert store_matches_save(store, save_fp) is True
     assert store_matches_save(store, save_fp, area="all") is False
     assert store_matches_save(store, save_fp, include_trees=False) is False
+    assert store_matches_save(store, save_fp, mod_options=ModOptions(compat="best-effort")) is False
+    assert store_matches_save(store, save_fp, mod_options=ModOptions(compat="auto", disable_mods=("foo",))) is False
 
     # Mutating save size invalidates freshness immediately
     save_fp.write_bytes(b"PK\x05\x06" + b"\x00" * 24)

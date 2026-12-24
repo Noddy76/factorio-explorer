@@ -357,6 +357,136 @@
     max-inline-size: 280px;
   }
 
+  /* --- Subtle Dismissible Save-Migration Badge & Popover --- */
+  .migration-badge {
+    anchor-name: --fe-migration-btn;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-block-size: 24px;
+    padding-block: 2px;
+    padding-inline: 8px;
+    border-radius: 999px;
+    border: 1px solid var(--info);
+    background: var(--info-soft);
+    color: var(--info);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .migration-badge.is-warn {
+    border-color: var(--warn);
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  @media (hover: hover) {
+    .migration-badge:hover {
+      filter: brightness(1.08);
+    }
+  }
+
+  .migration-popover {
+    inline-size: min(400px, calc(100dvw - 24px));
+    max-block-size: min(72dvh, 480px);
+    overflow: auto;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow);
+    font-size: 12.5px;
+    z-index: 70;
+  }
+
+  @supports (position-area: block-end) {
+    .migration-popover {
+      position-anchor: --fe-migration-btn;
+      inset: auto;
+      margin: 0;
+      margin-block-start: 6px;
+      position-area: block-end span-inline-end;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+  }
+
+  @supports not selector(:popover-open) {
+    .migration-popover {
+      position: fixed;
+      inset-block-start: calc(var(--topbar-height) + 8px);
+      inset-inline-start: 12px;
+    }
+
+    .migration-popover:not(.is-open) {
+      display: none;
+    }
+  }
+
+  .migration-popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-block-end: 8px;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .migration-mode-tag {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-muted);
+  }
+
+  .migration-popover-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-block: 10px;
+  }
+
+  .migration-sec-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-block-end: 3px;
+  }
+
+  .migration-sec.is-warn .migration-sec-title {
+    color: var(--warn);
+  }
+
+  .migration-sec-list {
+    margin: 0;
+    padding-inline-start: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    overflow-wrap: anywhere;
+  }
+
+  .migration-footnote {
+    margin: 0;
+    font-size: 11.5px;
+  }
+
+  .migration-popover-foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-block-start: 8px;
+    border-block-start: 1px solid var(--border);
+  }
+
   /* --- Shared Controls, Toolbars & Action Links --- */
   .toolbar-group {
     display: inline-flex;

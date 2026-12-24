@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from ..extract.factorio_runner import _discover_builtin_mods, _stage_mod_entry, _write_mod_list
-from ..extract.save_header import parse_save_header, resolve_mods, write_mod_settings_dat
+from ..extract.mod_resolver import ModOptions, resolve_mod_plan
+from ..extract.save_header import parse_save_header, write_mod_settings_dat
 from ..locate import find_factorio_binary, normalize_install_dir
 
 REFSHOT_MOD_NAME = "factory-map-refshot"
@@ -215,6 +216,7 @@ def render_reference_shots(
     mods_dir: Path | str | None = None,
     factorio_bin: Path | str | None = None,
     timeout_seconds: int = 240,
+    mod_options: ModOptions | None = None,
 ) -> RefshotResult:
     """Render reference PNGs directly via Factorio 2.1 under isolated Xvfb.
 
@@ -238,10 +240,16 @@ def render_reference_shots(
         raise RuntimeError("xvfb-run is required for isolated graphical Factorio reference renders.")
 
     header = parse_save_header(save_path)
-    resolved_mods = resolve_mods(header, factorio_dir, mods_dir=mods_dir)
+    plan = resolve_mod_plan(
+        header,
+        factorio_dir,
+        mods_dir=mods_dir,
+        options=mod_options or ModOptions(compat="auto"),
+    )
+    resolved_mods = plan.resolved_mods
     builtin_mods = _discover_builtin_mods(factorio_dir)
-    active_mod_names = {m.name for m in header.mods}
-    base_ver = builtin_mods.get("base", header.map_version_str)
+    active_mod_names = set(plan.active_mod_names)
+    base_ver = plan.target_factorio_version or builtin_mods.get("base", header.map_version_str)
     major_minor = ".".join(base_ver.split(".")[:2]) if base_ver else "2.1"
 
     env = _build_xvfb_env()

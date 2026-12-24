@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -79,6 +80,58 @@ def _build_shared_shell(immutable_root: Path, *, base_url: str = "/") -> SharedS
     )
 
 
+def _load_migration_ui_payload(
+    store: Store,
+    store_meta: dict[str, Any],
+    mods_hash: str,
+) -> dict[str, Any] | None:
+    """Return a compact migration notice payload for `app_config`, or None on clean builds."""
+    report: dict[str, Any] | None = None
+    save_filename = str(store_meta.get("save_filename") or "")
+
+    if store.db_path.is_file():
+        try:
+            conn = sqlite3.connect(store.db_path)
+            rows = dict(
+                conn.execute(
+                    "SELECT key, value FROM meta WHERE key IN ('migration_report_json', 'save_filename')"
+                ).fetchall()
+            )
+            conn.close()
+            if rows.get("save_filename"):
+                save_filename = str(rows["save_filename"])
+            if rows.get("migration_report_json"):
+                parsed = json.loads(rows["migration_report_json"])
+                if isinstance(parsed, dict):
+                    report = parsed
+        except Exception:
+            report = None
+
+    if report is None:
+        raw_meta_rep = store_meta.get("migration_report")
+        if isinstance(raw_meta_rep, dict):
+            report = raw_meta_rep
+
+    if not report or not report.get("has_notable_changes"):
+        return None
+
+    return {
+        "key": f"{save_filename}:{mods_hash}",
+        "sourceVersion": str(report.get("source_version") or ""),
+        "targetVersion": str(report.get("target_version") or ""),
+        "compat": str(report.get("compat") or "auto"),
+        "severity": str(report.get("severity") or "info"),
+        "upgradedCount": len(report.get("upgraded") or ()),
+        "addedDeps": list(report.get("added_deps") or ()),
+        "substituted": list(report.get("substituted") or ()),
+        "skippedQol": list(report.get("skipped_qol") or ()),
+        "autoDisabled": list(report.get("auto_disabled") or ()),
+        "droppedMissing": list(report.get("dropped_missing") or ()),
+        "disabledByUser": list(report.get("disabled_by_user") or ()),
+        "warnings": list(report.get("warnings") or ()),
+    }
+
+
 def _assemble_map_surface(
     store: Store,
     stage_root: Path,
@@ -86,6 +139,7 @@ def _assemble_map_surface(
     mods_hash: str,
     *,
     base_url: str = "/",
+    migration: dict[str, Any] | None = None,
 ) -> tuple[str, int, dict[str, str]]:
     """Assemble Factory Map into `stage_root/` (index.html + /assets/immutable/map/ + /assets/data/world/)."""
     norm_base = normalize_base_url(base_url)
@@ -181,6 +235,8 @@ def _assemble_map_surface(
         "routes": routes,
         "siteNav": build_site_nav("map", base_url=norm_base),
     }
+    if migration is not None:
+        app_config["migration"] = migration
     html = render_html_template(
         wroot / "map" / "index.html",
         {
@@ -212,6 +268,7 @@ def _assemble_recipes_surface(
     bp_sprites: BlueprintSpritesResult | None = None,
     *,
     base_url: str = "/",
+    migration: dict[str, Any] | None = None,
 ) -> None:
     """Assemble Flow Builder into `stage_root/recipes/` + `/assets/immutable/recipes/` + `/assets/data/recipes-state.json`."""
     norm_base = normalize_base_url(base_url)
@@ -283,6 +340,8 @@ def _assemble_recipes_surface(
         "routes": routes,
         "siteNav": build_site_nav("recipes", base_url=norm_base),
     }
+    if migration is not None:
+        app_config["migration"] = migration
     html = render_html_template(
         wroot / "recipes" / "index.html",
         {
@@ -306,6 +365,7 @@ def _assemble_tech_surface(
     shell: SharedShellAssets,
     *,
     base_url: str = "/",
+    migration: dict[str, Any] | None = None,
 ) -> None:
     """Assemble Tech Tree into `stage_root/tech/` + `/assets/immutable/tech/` + `/assets/data/tech-state.json`."""
     norm_base = normalize_base_url(base_url)
@@ -378,6 +438,8 @@ def _assemble_tech_surface(
         "routes": routes,
         "siteNav": build_site_nav("tech", base_url=norm_base),
     }
+    if migration is not None:
+        app_config["migration"] = migration
     head_preloads = "\n  ".join([
         f'<link rel="preload" href="{state_url}" as="fetch" crossorigin>',
         f'<link rel="preload" href="{core_url}" as="fetch" crossorigin>',
@@ -405,6 +467,7 @@ def _assemble_pedia_surface(
     shell: SharedShellAssets,
     *,
     base_url: str = "/",
+    migration: dict[str, Any] | None = None,
 ) -> None:
     """Assemble Factoriopedia into `stage_root/pedia/` + `/assets/immutable/pedia/` + `/assets/data/pedia-state.json`."""
     norm_base = normalize_base_url(base_url)
@@ -449,6 +512,8 @@ def _assemble_pedia_surface(
         "routes": routes,
         "siteNav": build_site_nav("pedia", base_url=norm_base),
     }
+    if migration is not None:
+        app_config["migration"] = migration
     html = render_html_template(
         wroot / "pedia" / "index.html",
         {
@@ -663,6 +728,7 @@ def build_unified_site(
         prog.step_start("build.stage", "Assemble staged surfaces", parent_id="build")
         try:
             shell = _build_shared_shell(stage_root / "assets" / "immutable", base_url=norm_base)
+            migration_ui = _load_migration_ui_payload(store, store_meta, mods_hash)
 
             union_icons = IconRegistry(src_icons_dir)
             atlas_hash: str | None = None
@@ -670,22 +736,27 @@ def build_unified_site(
 
             if "map" in selected:
                 atlas_hash, map_entities, map_icons = _assemble_map_surface(
-                    store, stage_root, shell, mods_hash, base_url=norm_base
+                    store, stage_root, shell, mods_hash, base_url=norm_base, migration=migration_ui
                 )
                 union_icons.merge_webp_map(map_icons)
 
             if recipes_payload is not None:
                 _assemble_recipes_surface(
-                    recipes_payload, stage_root, shell, bp_sprites=bp_sprites_res, base_url=norm_base
+                    recipes_payload,
+                    stage_root,
+                    shell,
+                    bp_sprites=bp_sprites_res,
+                    base_url=norm_base,
+                    migration=migration_ui,
                 )
                 union_icons.merge_webp_map(recipes_payload.icon_entries)
 
             if tech_payload is not None:
-                _assemble_tech_surface(tech_payload, stage_root, shell, base_url=norm_base)
+                _assemble_tech_surface(tech_payload, stage_root, shell, base_url=norm_base, migration=migration_ui)
                 union_icons.merge_webp_map(tech_payload.icon_entries)
 
             if pedia_payload is not None:
-                _assemble_pedia_surface(pedia_payload, stage_root, shell, base_url=norm_base)
+                _assemble_pedia_surface(pedia_payload, stage_root, shell, base_url=norm_base, migration=migration_ui)
                 union_icons.merge_webp_map(pedia_payload.icon_entries)
             prog.step_done(
                 "build.stage",

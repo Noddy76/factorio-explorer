@@ -2270,7 +2270,7 @@ def compile_world(
                 _paint_ov_dot(ex, ey, rgba)
                 continue
 
-            if not is_ghost and et == "tree":
+            if not is_ghost and et in ("tree", "plant"):
                 gv_tr = int(e.get("gv", 0))
                 tc_tr = int(e.get("tc", 0))
                 ts_tr = int(e.get("ts", 0))

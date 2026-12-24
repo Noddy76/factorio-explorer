@@ -44,6 +44,13 @@ _PREFERRED_RAW_ORDER: tuple[str, ...] = (
     "item:se-naquium-ore",
     "item:se-methane-ice",
     "item:se-water-ice",
+    "item:scrap",
+    "item:tungsten-ore",
+    "item:calcite",
+    "fluid:lithium-brine",
+    "fluid:fluorine",
+    "fluid:lava",
+    "fluid:ammoniacal-solution",
 )
 
 _PREFERRED_CHEMICAL_FUELS: tuple[str, ...] = (
@@ -440,12 +447,22 @@ def export_recipes_payloads(
                 "un": sorted(t_unlocks.get(r["name"], [])),
             }
 
-        # 7. Raw mineable resources
+        # 7. Raw mineable resources (plus non-water offshore-pumpable planetary fluids like lava / ammoniacal-solution)
         raw_set = {
             f"{r['item_kind']}:{r['item_name']}"
             for r in conn.execute("SELECT DISTINCT item_kind, item_name FROM resource_products")
             if f"{r['item_kind']}:{r['item_name']}" in items_out
         }
+        raw_pumpable = meta.get("pumpable_fluids_json")
+        if raw_pumpable:
+            try:
+                for fl_name in json.loads(raw_pumpable):
+                    if isinstance(fl_name, str) and fl_name and fl_name != "water":
+                        fl_key = f"fluid:{fl_name}"
+                        if fl_key in items_out:
+                            raw_set.add(fl_key)
+            except json.JSONDecodeError:
+                pass
         pref_rank = {k: idx for idx, k in enumerate(_PREFERRED_RAW_ORDER)}
 
         def _raw_sort_key(k: str) -> tuple[int, int, str]:

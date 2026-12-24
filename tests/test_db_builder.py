@@ -883,3 +883,131 @@ def test_grantpyshort_db_v6_pyanodons_logistics_distances() -> None:
         assert any(fb[0] == "e" for fb in fbs)
     finally:
         conn.close()
+
+
+def test_db_builder_space_age_prototypes_pumpable_fluids_and_migration_meta(tmp_path: Path) -> None:
+    save_fp = tmp_path / "sa.zip"
+    save_fp.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+
+    header = SaveHeader(
+        save_path=save_fp,
+        source_member="sa/level.dat0",
+        map_version=(2, 0, 20, 0),
+        loaded_from=(2, 0, 20, 0),
+        raw_version_prefix=b"",
+        campaign="",
+        scenario="freeplay",
+        base_mod="base",
+        mods=[ModSpec(name="base", version=(2, 0, 20), crc=1), ModSpec(name="space-age", version=(2, 0, 20), crc=2)],
+        startup_settings={},
+        raw_startup_settings=b"",
+    )
+    resolved = [
+        ResolvedMod(spec=ModSpec(name="base", version=(2, 1, 28), crc=0), source="builtin", path=tmp_path, requested_version=(2, 0, 20)),
+        ResolvedMod(spec=ModSpec(name="space-age", version=(2, 1, 28), crc=0), source="builtin", path=tmp_path, requested_version=(2, 0, 20)),
+        ResolvedMod(spec=ModSpec(name="recycler", version=(2, 1, 28), crc=0), source="builtin", path=tmp_path),
+    ]
+    data_raw = {
+        "item": {
+            "nuclear-reactor": {"name": "nuclear-reactor", "stack_size": 10, "place_result": "nuclear-reactor"},
+            "fusion-reactor": {"name": "fusion-reactor", "stack_size": 5, "place_result": "fusion-reactor"},
+            "fusion-generator": {"name": "fusion-generator", "stack_size": 5, "place_result": "fusion-generator"},
+            "agricultural-tower": {"name": "agricultural-tower", "stack_size": 20, "place_result": "agricultural-tower"},
+            "asteroid-collector": {"name": "asteroid-collector", "stack_size": 10, "place_result": "asteroid-collector"},
+            "lightning-rod": {"name": "lightning-rod", "stack_size": 20, "place_result": "lightning-rod"},
+            "thruster": {"name": "thruster", "stack_size": 10, "place_result": "thruster"},
+        },
+        "space-platform-starter-pack": {
+            "space-platform-starter-pack": {"name": "space-platform-starter-pack", "stack_size": 1},
+        },
+        "fluid": {
+            "water": {"name": "water", "default_temperature": 15},
+            "lava": {"name": "lava", "default_temperature": 1500},
+            "ammoniacal-solution": {"name": "ammoniacal-solution", "default_temperature": -50},
+            "fusion-plasma": {"name": "fusion-plasma", "default_temperature": 1000000},
+        },
+        "tile": {
+            "water": {"name": "water", "fluid": "water"},
+            "lava": {"name": "lava", "fluid": "lava"},
+            "ammoniacal-ocean": {"name": "ammoniacal-ocean", "fluid": "ammoniacal-solution"},
+        },
+        "reactor": {
+            "nuclear-reactor": {"name": "nuclear-reactor", "consumption": "40MW", "energy_source": {"type": "burner", "fuel_categories": ["nuclear"]}},
+        },
+        "fusion-reactor": {
+            "fusion-reactor": {"name": "fusion-reactor", "power_input": "10MW", "max_fluid_usage": 4, "energy_source": {"type": "electric"}},
+        },
+        "fusion-generator": {
+            "fusion-generator": {
+                "name": "fusion-generator",
+                "max_fluid_usage": 2,
+                "max_power_output": "50MW",
+                "input_fluid_box": {"filter": "fusion-plasma"},
+                "energy_source": {"type": "electric"},
+            },
+        },
+        "agricultural-tower": {
+            "agricultural-tower": {"name": "agricultural-tower", "energy_usage": "100kW", "energy_source": {"type": "electric"}},
+        },
+        "asteroid-collector": {
+            "asteroid-collector": {"name": "asteroid-collector", "passive_energy_usage": "60kW", "energy_source": {"type": "electric"}},
+        },
+        "lightning-attractor": {
+            "lightning-rod": {"name": "lightning-rod", "energy_source": {"type": "electric"}},
+        },
+        "thruster": {
+            "thruster": {"name": "thruster", "fuel_fluid_box": {"filter": "water"}},
+        },
+        "recipe": {},
+        "technology": {},
+    }
+    save_state = {
+        "game_tick": 60,
+        "active_mods": {"base": "2.1.28", "space-age": "2.1.28", "recycler": "2.1.28"},
+        "startup_settings": {},
+        "forces": {"player": {"name": "player", "players": [], "technologies": {}, "recipes": {}}},
+    }
+    raw_path = tmp_path / "data-raw-dump.json"
+    state_path = tmp_path / "save-state.json"
+    raw_path.write_text(json.dumps(data_raw), encoding="utf-8")
+    state_path.write_text(json.dumps(save_state), encoding="utf-8")
+
+    mig = {"source_version": "2.0.20", "target_version": "2.1.28", "compat": "auto", "has_notable_changes": False}
+    db_path = build_sqlite_db(
+        header=header,
+        resolved_mods=resolved,
+        data_raw_path=raw_path,
+        save_state_path=state_path,
+        locale_dir=None,
+        icons_dir=None,
+        db_path=tmp_path / "game_data.sqlite",
+        migration_report=mig,
+        target_factorio_version="2.1.28",
+    )
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+        assert json.loads(meta["pumpable_fluids_json"]) == ["ammoniacal-solution", "lava", "water"]
+        assert meta["target_factorio_version"] == "2.1.28"
+        assert json.loads(meta["migration_report_json"])["source_version"] == "2.0.20"
+
+        item_names = {r["name"] for r in conn.execute("SELECT name FROM items WHERE kind = 'item'")}
+        assert "space-platform-starter-pack" in item_names
+
+        machs = {r["name"]: dict(r) for r in conn.execute("SELECT * FROM machines")}
+        assert machs["nuclear-reactor"]["energy_usage_w"] == pytest.approx(40e6)
+        assert machs["fusion-reactor"]["energy_usage_w"] == pytest.approx(10e6)
+        assert machs["fusion-reactor"]["fluid_usage_per_tick"] == pytest.approx(4.0)
+        assert machs["fusion-generator"]["max_power_output_w"] == pytest.approx(50e6)
+        assert machs["fusion-generator"]["input_fluid_filter"] == "fusion-plasma"
+        assert machs["agricultural-tower"]["energy_usage_w"] == pytest.approx(100e3)
+        assert machs["asteroid-collector"]["energy_usage_w"] == pytest.approx(60e3)
+        assert "lightning-rod" in machs
+        assert "thruster" in machs
+
+        mod_rows = {r["name"]: (r["version"], r["requested_version"]) for r in conn.execute("SELECT name, version, requested_version FROM mods")}
+        assert mod_rows["space-age"] == ("2.1.28", "2.0.20")
+        assert mod_rows["recycler"] == ("2.1.28", None)
+    finally:
+        conn.close()

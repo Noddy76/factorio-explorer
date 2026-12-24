@@ -1,6 +1,6 @@
 # Factorio Explorer
 
-Generate a fast, self-contained static web application from any **Factorio 2.1+** save file — modded or vanilla — featuring four tightly integrated surfaces:
+Generate a fast, self-contained static web application from **Factorio 1.1, 2.0, and 2.1+** save files — modded or vanilla — featuring four tightly integrated surfaces:
 
 - **Factory Map (`/`)** — High-DPI Canvas 2D world viewer with 64 px/tile baked entity sprites, Alt-mode overlays, inserter pickup/drop arrows, train routes, power & circuit networks, and instant entity/recipe/station search.
 - **Flow Builder (`/recipes/`)** — Interactive supply-first (`Input → Target`) and demand-first (`For Target ← Imports`) production planner solved in-browser with vendored HiGHS WASM, stage comparison, and example split-bus blueprint visualization.
@@ -13,7 +13,7 @@ Works completely offline once built and hosts cleanly on **any static host** (Gi
 
 ## Requirements
 
-- **Factorio 2.1+** full client installation (the headless Linux server archive does not include graphics sprites needed for map/icon baking).
+- **Factorio 2.1+** full client installation (the headless Linux server archive does not include graphics sprites needed for map/icon baking). Older Factorio 1.1 and 2.0 saves are automatically migrated via Factorio 2.1 under `--mod-compat auto`.
 - Works on **Linux**, **macOS**, and **Windows**. Automatically detects standalone/portable installs, Steam libraries (including `libraryfolders.vdf`), and OS user-data `mods/` + `saves/` directories.
 - On headless Linux servers without a display, install `xvfb` (`xvfb-run`) so Factorio can dump composited icon sprites.
 - *Optional:* If `node` (Node.js) is on `PATH`, Tech Tree layouts are precomputed at build time; otherwise the browser computes them automatically in a Web Worker with zero runtime dependencies.
@@ -91,6 +91,8 @@ factorio-explorer serve ./dist --base-url /my-factory/ --open
 - `--no-cache` — Build using a temporary cache directory deleted upon completion.
 - `--base-url <path>` — Mount path prefix for subpath hosting (default: `/`).
 - `--only <map|recipes|tech|pedia>` or `--skip-map` / `--skip-recipes` / `--skip-tech` / `--skip-pedia` — Build a subset of surfaces.
+- `--mod-compat <auto|strict|best-effort>` — Mod compatibility policy for older/drifted saves (default: `auto`, which upgrades to compatible 2.1 versions, closes transitive dependencies, substitutes known successors, and safely skips pure-QoL mods while failing on missing content mods; use `best-effort` to migrate even when content mods are absent, or `strict` for exact versions + required builtin deps).
+- `--disable-mod <name>`, `--enable-mod <name>`, `--replace-mod <old>=<new>` — Explicit repeatable mod overrides during extraction.
 - `--force-extract`, `--force-protos`, `--force-bake`, `--force-icons` — Bypass specific cache layers.
 - `--plain` — Plain timestamped output instead of the live Rich TUI.
 - `--progress-json` — Emit structured NDJSON (protocol v1) progress and summary events on `stdout` for wrapper scripts and CI pipelines.

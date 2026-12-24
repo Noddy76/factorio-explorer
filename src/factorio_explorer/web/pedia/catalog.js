@@ -84,6 +84,13 @@ export function createPediaCatalog(proto, saveState = {}) {
   const beacons = proto.beacons || {};
   const itemGroups = proto.item_groups || [];
   const itemSubgroups = proto.item_subgroups || {};
+  const rawPumpableList = Array.isArray(proto.pumpable_fluids) && proto.pumpable_fluids.length
+    ? proto.pumpable_fluids
+    : ["water"];
+  const pumpableFluidKeys = new Set(
+    rawPumpableList.map((f) => (String(f).includes(":") ? String(f) : `fluid:${f}`)),
+  );
+  const hasOffshorePump = Object.values(machines).some((m) => m.et === "offshore-pump");
 
   const researchedTechs = new Set(saveState.researched_techs || []);
   const enabledRecipes = new Set(saveState.enabled_recipes || []);
@@ -343,7 +350,15 @@ export function createPediaCatalog(proto, saveState = {}) {
       if (!mList) continue;
       for (const mName of mList) {
         const m = machines[mName];
-        if (!m || m.et === "mining-drill" || m.et === "offshore-pump" || m.et === "generator") continue;
+        if (
+          !m ||
+          m.et === "mining-drill" ||
+          m.et === "offshore-pump" ||
+          m.et === "generator" ||
+          m.et === "fusion-generator"
+        ) {
+          continue;
+        }
         machSet.add(mName);
       }
     }
@@ -434,7 +449,7 @@ export function createPediaCatalog(proto, saveState = {}) {
       if (pm && unlockedMachines.has(pm)) return true;
     }
     if (minedFrom.has(itemKey)) return true;
-    if (itemKey === "fluid:water" && Object.values(machines).some((m) => m.et === "offshore-pump")) {
+    if (pumpableFluidKeys.has(itemKey) && hasOffshorePump) {
       return true;
     }
     const bf = burntFrom.get(itemKey) || [];
@@ -450,7 +465,7 @@ export function createPediaCatalog(proto, saveState = {}) {
   function getItemStatus(itemKey) {
     const prodRecs = (producedBy.get(itemKey) || []).filter((r) => recipes[r] && !recipes[r].h && !recipes[r].v);
     const hasEnabled = prodRecs.some((r) => enabledRecipes.has(r));
-    const isRaw = minedFrom.has(itemKey) || itemKey === "fluid:water";
+    const isRaw = minedFrom.has(itemKey) || pumpableFluidKeys.has(itemKey);
     if (isRaw && !hasEnabled) return "raw";
     if (hasEnabled) return "unlocked";
     if (isItemUnlocked(itemKey)) return "unlocked";
@@ -755,7 +770,7 @@ export function createPediaCatalog(proto, saveState = {}) {
       isVoid: false,
       unlocked,
       status,
-      isRaw: resourceNames.length > 0 || key === "fluid:water",
+      isRaw: resourceNames.length > 0 || pumpableFluidKeys.has(key),
       machineName,
       isMachine: Boolean(machineName),
       resourceNames,

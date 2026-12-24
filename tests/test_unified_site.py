@@ -919,3 +919,171 @@ def test_unified_build_subpath_base_url_zero_stray_root_slashes(tmp_path: Path) 
     assert manifest_root["world_base"] == "/assets/data/world/"
     assert manifest_root["surfaces"][0]["overview_url"] == "/assets/data/world/s1/overview.webp"
     assert manifest_root["surfaces"][0]["search_url"] == "/assets/data/world/s1/search.json"
+
+
+def test_unified_site_migration_badge_only_on_notable_changes(tmp_path: Path) -> None:
+    store, factorio_dir = _make_synthetic_store(tmp_path)
+
+    # 1. Clean build: `migration` must be completely absent from app_config on all 4 surfaces
+    out_clean = tmp_path / "public_clean"
+    build_unified_site(store, out_clean, factorio_dir=factorio_dir, compile_map=True)
+    for rel in ("index.html", "recipes/index.html", "tech/index.html", "pedia/index.html"):
+        cfg = _extract_app_config((out_clean / rel).read_text(encoding="utf-8"))
+        assert "migration" not in cfg, f"Expected clean build to omit migration from {rel}"
+
+    # 2. Migrated build with notable changes: `migration` payload appears on all 4 surfaces
+    import sqlite3
+
+    mig_report = {
+        "source_version": "2.0.69",
+        "target_version": "2.1.28",
+        "compat": "auto",
+        "has_notable_changes": True,
+        "severity": "info",
+        "upgraded": [{"name": "Krastorio2", "from": "2.0.19", "to": "2.1.4"}],
+        "added_deps": [{"name": "stack-inserters", "version": "1.1.0", "required_by": "sei-stack-inserters-2"}],
+        "substituted": [
+            {
+                "from": "se-stack-inserters",
+                "from_version": "1.0.1",
+                "to": "sei-stack-inserters-2",
+                "to_version": "1.1.0",
+                "source": "builtin",
+            }
+        ],
+        "skipped_qol": [{"name": "MaxRateCalculator", "version": "200.0.53", "reason": "no Factorio 2.1 version installed (QoL)"}],
+        "dropped_missing": [],
+        "auto_disabled": [{"name": "even-distribution", "version": "2.1.0", "reason": "runtime crash", "stage": "runtime", "is_qol": True}],
+        "disabled_by_user": [],
+        "warnings": [],
+    }
+    conn = sqlite3.connect(store.db_path)
+    conn.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+        ("migration_report_json", json.dumps(mig_report)),
+    )
+    conn.commit()
+    conn.close()
+
+    out_mig = tmp_path / "public_mig"
+    build_unified_site(store, out_mig, factorio_dir=factorio_dir, compile_map=False)
+    for rel in ("index.html", "recipes/index.html", "tech/index.html", "pedia/index.html"):
+        cfg = _extract_app_config((out_mig / rel).read_text(encoding="utf-8"))
+        assert "migration" in cfg, f"Expected migration payload in {rel}"
+        assert cfg["migration"]["sourceVersion"] == "2.0.69"
+        assert cfg["migration"]["targetVersion"] == "2.1.28"
+        assert cfg["migration"]["severity"] == "info"
+        assert len(cfg["migration"]["substituted"]) == 1
+        assert len(cfg["migration"]["autoDisabled"]) == 1
+
+    # 3. Verify shell.js initMigrationBadge DOM creation + sessionStorage dismissal in Node
+    if shutil.which("node") is not None:
+        runner = tmp_path / "test_migration_badge.mjs"
+        runner.write_text(
+            f"""
+import assert from "node:assert/strict";
+
+class FakeEl {{
+  constructor(tag) {{
+    this.tagName = tag.toUpperCase();
+    this.id = "";
+    this.className = "";
+    this.textContent = "";
+    this.attrs = new Map();
+    this.children = [];
+    this.parentNode = null;
+    this.listeners = new Map();
+    this.classList = {{
+      _set: new Set(),
+      toggle(c) {{ if (this._set.has(c)) {{ this._set.delete(c); return false; }} this._set.add(c); return true; }},
+      remove(c) {{ this._set.delete(c); }},
+      contains(c) {{ return this._set.has(c); }},
+    }};
+  }}
+  setAttribute(k, v) {{ this.attrs.set(k, String(v)); }}
+  getAttribute(k) {{ return this.attrs.get(k); }}
+  append(...nodes) {{
+    for (const n of nodes) {{
+      n.parentNode = this;
+      this.children.push(n);
+    }}
+  }}
+  after(...nodes) {{
+    if (!this.parentNode) return;
+    const idx = this.parentNode.children.indexOf(this);
+    for (let i = 0; i < nodes.length; i++) {{
+      nodes[i].parentNode = this.parentNode;
+      this.parentNode.children.splice(idx + 1 + i, 0, nodes[i]);
+    }}
+  }}
+  remove() {{
+    if (!this.parentNode) return;
+    const idx = this.parentNode.children.indexOf(this);
+    if (idx >= 0) this.parentNode.children.splice(idx, 1);
+    this.parentNode = null;
+  }}
+  addEventListener(ev, fn) {{ this.listeners.set(ev, fn); }}
+  matches() {{ return false; }}
+  contains() {{ return false; }}
+}}
+
+const topbarLeft = new FakeEl("div");
+const saveMeta = new FakeEl("span");
+saveMeta.id = "save-meta";
+topbarLeft.append(saveMeta);
+
+const store = new Map();
+globalThis.sessionStorage = {{
+  getItem: (k) => store.get(k) ?? null,
+  setItem: (k, v) => store.set(k, String(v)),
+}};
+globalThis.document = {{
+  createElement: (tag) => new FakeEl(tag),
+  querySelector: (sel) => (sel === ".topbar-left" ? topbarLeft : null),
+  getElementById: (id) => (id === "save-meta" ? saveMeta : null),
+  addEventListener: () => {{}},
+}};
+
+const {{ initMigrationBadge }} = await import({json.dumps(SHELL_JS.as_uri())});
+const mig = {{
+  key: "save.zip:abc123",
+  sourceVersion: "2.0.69",
+  targetVersion: "2.1.28",
+  compat: "auto",
+  severity: "info",
+  upgradedCount: 2,
+  addedDeps: [{{ name: "stack-inserters" }}],
+  substituted: [{{ from: "se-stack-inserters", from_version: "1.0.1", to: "sei-stack-inserters-2", to_version: "1.1.0" }}],
+  skippedQol: [{{ name: "MaxRateCalculator", version: "200.0.53" }}],
+  autoDisabled: [{{ name: "even-distribution", version: "2.1.0", is_qol: true }}],
+  droppedMissing: [],
+  disabledByUser: [],
+  warnings: [],
+}};
+
+initMigrationBadge(mig);
+assert.equal(topbarLeft.children.length, 3); // save-meta + badge + panel
+const badge = topbarLeft.children[1];
+const panel = topbarLeft.children[2];
+assert.equal(badge.id, "migration-badge");
+assert.equal(badge.className, "migration-badge is-info");
+assert.equal(panel.id, "fe-migration-panel");
+
+// Dismiss via footer button
+const footer = panel.children[panel.children.length - 1];
+const dismissBtn = footer.children[0];
+assert.equal(dismissBtn.textContent, "Dismiss badge");
+dismissBtn.listeners.get("click")();
+assert.equal(topbarLeft.children.length, 1); // only save-meta remains
+assert.equal(store.get("fe-migration-dismissed:save.zip:abc123"), "1");
+
+// Re-initializing respects sessionStorage dismissal
+initMigrationBadge(mig);
+assert.equal(topbarLeft.children.length, 1);
+console.log("MIGRATION_BADGE_JS_OK");
+""",
+            encoding="utf-8",
+        )
+        proc = subprocess.run(["node", str(runner)], capture_output=True, text=True, check=False)
+        assert proc.returncode == 0, f"Migration badge JS test failed:\n{proc.stderr}\n{proc.stdout}"
+        assert "MIGRATION_BADGE_JS_OK" in proc.stdout

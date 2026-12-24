@@ -491,3 +491,50 @@ console.log("GRANT_PEDIA_OK");
     proc = subprocess.run(["node", str(runner)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"Node test failed:\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
     assert "GRANT_PEDIA_OK" in proc.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required")
+def test_pedia_catalog_space_age_pumpable_fluids(tmp_path: Path) -> None:
+    runner = tmp_path / "test_sa_pumpable.mjs"
+    runner.write_text(
+        f"""
+import assert from "node:assert/strict";
+import {{ createPediaCatalog }} from {json.dumps(CATALOG_JS.as_uri())};
+
+const proto = {{
+  item_groups: [{{ n: "intermediate-products", l: "Intermediate products", o: "c" }}],
+  item_subgroups: {{ fluid: {{ n: "fluid", g: "intermediate-products", o: "a", r: 0 }} }},
+  items: {{
+    "fluid:water": {{ k: "fluid", n: "water", l: "Water", sg: "fluid", o: "a", h: 0 }},
+    "fluid:lava": {{ k: "fluid", n: "lava", l: "Lava", sg: "fluid", o: "b", h: 0 }},
+    "fluid:ammoniacal-solution": {{ k: "fluid", n: "ammoniacal-solution", l: "Ammoniacal solution", sg: "fluid", o: "c", h: 0 }},
+    "fluid:locked-fluid": {{ k: "fluid", n: "locked-fluid", l: "Locked fluid", sg: "fluid", o: "d", h: 0 }},
+  }},
+  recipes: {{}},
+  machines: {{
+    "offshore-pump": {{ n: "offshore-pump", et: "offshore-pump", l: "Offshore pump", cats: [] }},
+  }},
+  resources: {{}},
+  pumpable_fluids: ["ammoniacal-solution", "lava", "water"],
+  technologies: {{}},
+}};
+const saveState = {{ researched_techs: [], enabled_recipes: [], unlocked_machines: ["offshore-pump"] }};
+const cat = createPediaCatalog(proto, saveState);
+
+for (const fl of ["water", "lava", "ammoniacal-solution"]) {{
+  const e = cat.getEntry("fluid", fl);
+  assert.equal(e.unlocked, true, `${{fl}} should be unlocked via offshore-pump`);
+  assert.equal(e.isRaw, true, `${{fl}} should be marked raw`);
+  assert.equal(e.status, "raw", `${{fl}} status should be raw`);
+}}
+const locked = cat.getEntry("fluid", "locked-fluid");
+assert.equal(locked.unlocked, false);
+assert.equal(locked.isRaw, false);
+assert.equal(locked.status, "locked");
+console.log("SA_PUMPABLE_OK");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(["node", str(runner)], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"Node test failed:\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    assert "SA_PUMPABLE_OK" in proc.stdout

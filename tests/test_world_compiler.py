@@ -1309,5 +1309,92 @@ console.log("MAP_SURFACE_SELECTOR_OK");
     assert "MAP_SURFACE_SELECTOR_OK" in proc.stdout
 
 
+def test_world_compiler_routes_space_age_plants_into_tree_layer(tmp_path: Path) -> None:
+    """Space Age `plant` entities (e.g. Gleba yumako-tree) bucket into `trees` with variation & tint fields."""
+    from factorio_explorer.map.world_compiler import compile_world
+
+    raw_dir = tmp_path / "raw"
+    world_dir = raw_dir / "world"
+    world_dir.mkdir(parents=True)
+    fdir = tmp_path / "factorio"
+    (fdir / "data" / "core").mkdir(parents=True)
+    (fdir / "data" / "base").mkdir(parents=True)
+
+    data_raw = {
+        "tile": {"grass-1": {"map_color": [50, 90, 40]}},
+        "plant": {
+            "yumako-tree": {
+                "name": "yumako-tree",
+                "type": "plant",
+                "collision_box": [[-0.4, -0.4], [0.4, 0.4]],
+                "selection_box": [[-0.9, -2.0], [0.9, 0.4]],
+                "map_color": [120, 180, 70],
+            }
+        },
+        "assembling-machine": {
+            "assembling-machine-1": {
+                "name": "assembling-machine-1",
+                "type": "assembling-machine",
+                "collision_box": [[-1.2, -1.2], [1.2, 1.2]],
+                "selection_box": [[-1.5, -1.5], [1.5, 1.5]],
+            }
+        },
+    }
+    (raw_dir / "data-raw-dump.json").write_text(json.dumps(data_raw), encoding="utf-8")
+    (world_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "game_tick": 60,
+                "ticks_played": 60,
+                "seed": 1,
+                "game_version": "2.1.28",
+                "active_mods": {"base": "2.1.28"},
+                "surfaces": [
+                    {
+                        "index": 1,
+                        "name": "gleba",
+                        "localised_name": "Gleba",
+                        "is_planet": True,
+                        "world_min": [0, 0],
+                        "world_max": [32, 32],
+                        "tile_palette": ["grass-1"],
+                        "decorative_palette": [],
+                        "stations": [],
+                        "tags": [],
+                        "logistic_networks": [],
+                        "fluid_segments": {},
+                        "trains": [],
+                        "entity_count": 2,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (world_dir / "s1_tiles.jsonl").write_text(json.dumps({"cx": 0, "cy": 0, "rle": [[0, 1024]]}) + "\n", encoding="utf-8")
+    (world_dir / "s1_decoratives.jsonl").write_text("", encoding="utf-8")
+    (world_dir / "s1_wires.jsonl").write_text("", encoding="utf-8")
+    (world_dir / "s1_entities.jsonl").write_text(
+        json.dumps({"n": "yumako-tree", "t": "plant", "x": 5.5, "y": 6.5, "gv": 2, "tc": 1, "ts": 0, "tg": 0}) + "\n"
+        + json.dumps({"n": "assembling-machine-1", "t": "assembling-machine", "x": 12.5, "y": 12.5, "u": 10}) + "\n",
+        encoding="utf-8",
+    )
+
+    compile_world(data_dir=tmp_path, factorio_dir=fdir)
+    reg = json.loads((tmp_path / "compiled" / "s1" / "r_0_0.json").read_text(encoding="utf-8"))
+    assert len(reg["trees"]) == 1
+    assert reg["trees"][0][1:5] == [5.5, 6.5, 2, 1]
+    assert len(reg["ents"]) == 1  # Only assembling-machine-1 in factory entities!
+
+    # Also verify legacy 1.1 rails are present in web/map/spatial.js HIT_PRIORITY
+    spatial_js = (
+        Path(__file__).resolve().parents[1] / "src" / "factorio_explorer" / "web" / "map" / "spatial.js"
+    ).read_text(encoding="utf-8")
+    assert '"legacy-straight-rail": 30' in spatial_js
+    assert '"legacy-curved-rail": 30' in spatial_js
+
+
+
 
 

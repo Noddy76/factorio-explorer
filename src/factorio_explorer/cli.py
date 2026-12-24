@@ -18,6 +18,7 @@ from rich.text import Text
 
 from . import __version__
 from .cache import resolve_cache_root
+from .extract.mod_resolver import MOD_COMPAT_CHOICES, ModOptions
 from .extract.store import Store, ensure_extracted
 from .locate import FactorioEnv, locate_factorio, resolve_save_path
 from .map.benchmark import run_benchmark, run_perf_benchmark
@@ -49,6 +50,47 @@ def _resolve_env_and_save(
     )
     save_path = resolve_save_path(save_arg, saves_dir=env.saves_dir)
     return env, save_path
+
+
+def _mod_options_from_args(args: argparse.Namespace) -> ModOptions:
+    return ModOptions.from_cli(
+        compat=getattr(args, "mod_compat", "auto"),
+        disable_mods=getattr(args, "disable_mod", None),
+        enable_mods=getattr(args, "enable_mod", None),
+        replace_mods=getattr(args, "replace_mod", None),
+    )
+
+
+def _format_migration_line(report: dict[str, Any] | None) -> str | None:
+    if not isinstance(report, dict) or not report:
+        return None
+    parts: list[str] = []
+    if report.get("upgraded"):
+        parts.append(f"{len(report['upgraded'])} upgraded")
+    if report.get("added_deps"):
+        deps = ", ".join(d["name"] for d in report["added_deps"][:4])
+        parts.append(f"+{len(report['added_deps'])} deps ({deps})")
+    if report.get("substituted"):
+        subs = ", ".join(f"{s['from']}->{s['to']}" for s in report["substituted"])
+        parts.append(f"substituted: {subs}")
+    if report.get("skipped_qol"):
+        parts.append(f"{len(report['skipped_qol'])} QoL skipped")
+    if report.get("auto_disabled"):
+        parts.append(f"auto-disabled: {', '.join(d['name'] for d in report['auto_disabled'])}")
+    if report.get("dropped_missing"):
+        parts.append(f"dropped missing: {', '.join(d['name'] for d in report['dropped_missing'])}")
+    if report.get("disabled_by_user"):
+        parts.append(f"disabled: {', '.join(report['disabled_by_user'])}")
+    if report.get("warnings"):
+        parts.append(f"{len(report['warnings'])} warning(s)")
+    if not parts:
+        return None
+    src_v = str(report.get("source_version") or "")
+    tgt_v = str(report.get("target_version") or "")
+    ver = f"v{src_v} -> v{tgt_v}" if (src_v and tgt_v and src_v != tgt_v) else (f"v{tgt_v or src_v}" if (tgt_v or src_v) else "")
+    compat = str(report.get("compat") or "auto")
+    prefix = f"{ver}, compat={compat}" if ver else f"compat={compat}"
+    return f"Migration ({prefix}): " + "; ".join(parts)
 
 
 def _store_for_args(args: argparse.Namespace, save_path: Path, cache_root: Path) -> Store:
@@ -100,6 +142,14 @@ def _print_db_summary(db_path: Path) -> None:
             f"Recipes: {recipes_real_enabled} enabled ({recipes_total} total) | "
             f"Technologies: {techs_res}/{techs_total} researched"
         )
+        raw_mig = meta.get("migration_report_json")
+        if raw_mig:
+            try:
+                mig_line = _format_migration_line(json.loads(raw_mig))
+                if mig_line:
+                    print(mig_line)
+            except json.JSONDecodeError:
+                pass
     finally:
         conn.close()
 
@@ -126,8 +176,13 @@ def _print_techs_list(db_path: Path, filter_str: str) -> None:
         conn.close()
 
 
-def _summary_to_json_dict(summary: UnifiedBuildSummary, elapsed_seconds: float, base_url: str) -> dict[str, Any]:
-    return {
+def _summary_to_json_dict(
+    summary: UnifiedBuildSummary,
+    elapsed_seconds: float,
+    base_url: str,
+    migration_report: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    out = {
         "output_dir": str(summary.output_dir),
         "base_url": base_url,
         "surfaces": list(summary.surfaces),
@@ -146,6 +201,9 @@ def _summary_to_json_dict(summary: UnifiedBuildSummary, elapsed_seconds: float, 
         "pedia_resources": summary.pedia_resources,
         "elapsed_seconds": round(elapsed_seconds, 2),
     }
+    if migration_report:
+        out["migration"] = migration_report
+    return out
 
 
 def _cmd_locate(args: argparse.Namespace) -> int:
@@ -197,6 +255,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
     out_console = Console(force_terminal=not plain_mode) if not json_mode else None
 
     try:
+        mod_options = _mod_options_from_args(args)
         env, save_path = _resolve_env_and_save(
             args.save,
             factorio_dir=args.factorio_dir,
@@ -246,6 +305,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             force_protos=args.force_protos,
             reuse_raw_dir=args.reuse_raw_dir,
             reuse_raw_only=args.reuse_raw,
+            mod_options=mod_options,
             progress=reporter,
         )
         if ran:
@@ -282,16 +342,17 @@ def _cmd_extract(args: argparse.Namespace) -> int:
 
     dt = time.monotonic() - t0
     if json_rep is not None:
-        json_rep.emit_summary(
-            {
-                "store_dir": str(store.root),
-                "save_filename": meta.get("save_filename", save_path.name),
-                "map_version": meta.get("map_version", ""),
-                "mods_hash": meta.get("mods_hash", ""),
-                "ran_extract": ran,
-                "elapsed_seconds": round(dt, 2),
-            }
-        )
+        ext_summary: dict[str, Any] = {
+            "store_dir": str(store.root),
+            "save_filename": meta.get("save_filename", save_path.name),
+            "map_version": meta.get("map_version", ""),
+            "mods_hash": meta.get("mods_hash", ""),
+            "ran_extract": ran,
+            "elapsed_seconds": round(dt, 2),
+        }
+        if meta.get("migration_report"):
+            ext_summary["migration"] = meta["migration_report"]
+        json_rep.emit_summary(ext_summary)
         return 0
 
     _print_db_summary(store.db_path)
@@ -329,6 +390,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
     out_console = Console(force_terminal=not plain_mode) if not json_mode else None
 
     try:
+        mod_options = _mod_options_from_args(args)
         env, save_path = _resolve_env_and_save(
             args.save,
             factorio_dir=args.factorio_dir,
@@ -390,6 +452,7 @@ def _cmd_build(args: argparse.Namespace) -> int:
                 force_protos=args.force_protos,
                 reuse_raw_dir=args.reuse_raw_dir,
                 reuse_raw_only=args.reuse_raw,
+                mod_options=mod_options,
                 progress=reporter,
             )
             if ran_extract:
@@ -473,10 +536,15 @@ def _cmd_build(args: argparse.Namespace) -> int:
     elapsed = time.monotonic() - t_start
 
     if json_rep is not None:
-        json_rep.emit_summary(_summary_to_json_dict(summary, elapsed, norm_base))
+        json_rep.emit_summary(
+            _summary_to_json_dict(summary, elapsed, norm_base, migration_report=meta.get("migration_report"))
+        )
         return 0
 
     assert out_console is not None
+    mig_line = _format_migration_line(meta.get("migration_report"))
+    if mig_line:
+        out_console.print(f"[bold yellow]{mig_line}[/bold yellow]", soft_wrap=True)
     parts: list[str] = [f"surfaces={','.join(summary.surfaces)}", f"icons={summary.shared_icon_count:,}"]
     if summary.map_entities is not None:
         parts.append(f"map_entities={summary.map_entities:,} (atlas={summary.atlas_hash})")
@@ -541,6 +609,7 @@ def _cmd_info(args: argparse.Namespace) -> int:
 
 
 def _cmd_refshots(args: argparse.Namespace) -> int:
+    mod_options = _mod_options_from_args(args)
     env, save_path = _resolve_env_and_save(
         args.save,
         factorio_dir=args.factorio_dir,
@@ -564,6 +633,7 @@ def _cmd_refshots(args: argparse.Namespace) -> int:
         mods_dir=env.mods_dir,
         factorio_bin=env.binary,
         timeout_seconds=args.timeout,
+        mod_options=mod_options,
     )
     ok_count = sum(1 for s in res.shots if s.get("file"))
     print(
@@ -697,6 +767,38 @@ def build_parser() -> argparse.ArgumentParser:
             default=None,
             help="Explicit store directory override (bypasses per-save slug under cache dir)",
         )
+        sp.add_argument(
+            "--mod-compat",
+            choices=list(MOD_COMPAT_CHOICES),
+            default="auto",
+            help=(
+                "Mod resolution policy for older/drifted saves: "
+                "'auto' upgrades to 2.1, closes deps, substitutes known successors, and skips pure-QoL mods "
+                "while failing on missing content mods; 'strict' requires exact mod versions (+ required builtin deps); "
+                "'best-effort' migrates even when content mods are missing/broken (default: auto)"
+            ),
+        )
+        sp.add_argument(
+            "--disable-mod",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help="Explicitly disable a mod during extraction (repeatable)",
+        )
+        sp.add_argument(
+            "--enable-mod",
+            action="append",
+            default=[],
+            metavar="NAME",
+            help="Explicitly enable an installed compatible mod during extraction (repeatable)",
+        )
+        sp.add_argument(
+            "--replace-mod",
+            action="append",
+            default=[],
+            metavar="OLD=NEW",
+            help="Substitute a save mod with an installed compatible replacement (repeatable)",
+        )
         sp.add_argument("--force", default="player", help="Force name to inspect (default: player)")
         sp.add_argument("--area", choices=["entities", "all"], default="entities", help="World export bounds mode")
         sp.add_argument("--pad-chunks", type=int, default=2, help="Chunk padding around factory entities")
@@ -776,6 +878,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ref.add_argument("--surface", type=int, default=1, help="Surface index")
     sp_ref.add_argument("--no-alt", action="store_true", help="Disable Alt-mode overlays")
     sp_ref.add_argument("--timeout", type=int, default=240, help="Timeout in seconds")
+    sp_ref.add_argument("--mod-compat", choices=list(MOD_COMPAT_CHOICES), default="auto", help="Mod resolution policy (default: auto)")
+    sp_ref.add_argument("--disable-mod", action="append", default=[], metavar="NAME", help="Disable a mod (repeatable)")
+    sp_ref.add_argument("--enable-mod", action="append", default=[], metavar="NAME", help="Enable a mod (repeatable)")
+    sp_ref.add_argument("--replace-mod", action="append", default=[], metavar="OLD=NEW", help="Substitute a mod (repeatable)")
     sp_ref.set_defaults(func=_cmd_refshots)
 
     sp_bench = sub.add_parser("benchmark", help="Capture web renders and score pixel parity against refshots")

@@ -497,6 +497,10 @@ def export_pedia_payloads(
             "techs_total": visible_techs_total,
         }
 
+        pumpable_fluids = _loads_optional(meta.get("pumpable_fluids_json"))
+        if not isinstance(pumpable_fluids, list) or not pumpable_fluids:
+            pumpable_fluids = ["water"] if "fluid:water" in items_out else []
+
         prototypes_payload: dict[str, Any] = {
             "schema_version": 1,
             "mods_hash": mods_hash,
@@ -507,6 +511,7 @@ def export_pedia_payloads(
             "recipes": recipes_out,
             "machines": machines_out,
             "resources": resources_out,
+            "pumpable_fluids": pumpable_fluids,
             "technologies": techs_out,
             "modules": modules_out,
             "beacons": beacons_out,

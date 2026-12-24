@@ -57,6 +57,13 @@ class ResolvedMod:
     spec: ModSpec
     source: str  # "builtin" | "zip" | "dir"
     path: Path
+    requested_version: tuple[int, int, int] | None = None
+
+    @property
+    def requested_version_str(self) -> str | None:
+        if self.requested_version is None:
+            return None
+        return f"{self.requested_version[0]}.{self.requested_version[1]}.{self.requested_version[2]}"
 
 
 class _BinaryReader:
@@ -213,18 +220,22 @@ def parse_save_header(save_path: Path | str) -> SaveHeader:
 
     startup_settings: dict[str, Any] = {}
     raw_startup_settings = b"\x05\x00\x00\x00\x00\x00"
-    if map_version[:2] >= (2, 0):
-        _startup_crc = r.u32()
-        pt_start = r.pos
-        parsed_startup = r.property_tree()
-        pt_end = r.pos
-        raw_startup_settings = data[pt_start:pt_end]
-        if isinstance(parsed_startup, dict):
-            for k, v in parsed_startup.items():
-                if isinstance(v, dict) and "value" in v:
-                    startup_settings[k] = v["value"]
-                else:
-                    startup_settings[k] = v
+    if map_version[:2] >= (0, 17):
+        try:
+            _startup_crc = r.u32()
+            pt_start = r.pos
+            parsed_startup = r.property_tree()
+            pt_end = r.pos
+            raw_startup_settings = data[pt_start:pt_end]
+            if isinstance(parsed_startup, dict):
+                for k, v in parsed_startup.items():
+                    if isinstance(v, dict) and "value" in v:
+                        startup_settings[k] = v["value"]
+                    else:
+                        startup_settings[k] = v
+        except (EOFError, ValueError):
+            startup_settings = {}
+            raw_startup_settings = b"\x05\x00\x00\x00\x00\x00"
 
     return SaveHeader(
         save_path=path,
@@ -261,53 +272,33 @@ def resolve_mods(
     header: SaveHeader,
     factorio_dir: Path | str,
     mods_dir: Path | str | None = None,
+    *,
+    compat: str = "strict",
 ) -> list[ResolvedMod]:
-    """Resolve every mod required by `header` against `factorio_dir/data` and `mods_dir`."""
-    fdir = Path(factorio_dir)
-    data_dir = fdir / "data"
-    mdir = Path(mods_dir) if mods_dir is not None else (fdir / "mods")
+    """Resolve mods required by `header` against `factorio_dir/data` and `mods_dir`.
 
-    resolved: list[ResolvedMod] = []
-    missing: list[str] = []
+    Defaults to `compat="strict"` for direct callers; the extraction pipeline uses
+    `resolve_mod_plan()` with `ModOptions(compat="auto")` by default.
+    """
+    from .mod_resolver import ModOptions, resolve_mod_plan
 
-    for mod in header.mods:
-        builtin_info = data_dir / mod.name / "info.json"
-        if builtin_info.is_file():
-            info = json.loads(builtin_info.read_text(encoding="utf-8"))
-            if info.get("name") == mod.name:
-                resolved.append(
-                    ResolvedMod(spec=mod, source="builtin", path=data_dir / mod.name)
-                )
-                continue
+    plan = resolve_mod_plan(
+        header,
+        factorio_dir,
+        mods_dir=mods_dir,
+        options=ModOptions(compat=compat),
+    )
+    return plan.resolved_mods
 
-        zip_path = mdir / f"{mod.name}_{mod.version_str}.zip"
-        if zip_path.is_file():
-            resolved.append(
-                ResolvedMod(spec=mod, source="zip", path=zip_path)
-            )
-            continue
 
-        matched_dir: ResolvedMod | None = None
-        for candidate in (mdir / f"{mod.name}_{mod.version_str}", mdir / mod.name):
-            info_path = candidate / "info.json"
-            if info_path.is_file():
-                info = json.loads(info_path.read_text(encoding="utf-8"))
-                if info.get("name") == mod.name and info.get("version") == mod.version_str:
-                    matched_dir = ResolvedMod(spec=mod, source="dir", path=candidate)
-                    break
-        if matched_dir is not None:
-            resolved.append(matched_dir)
-            continue
+def _zip_version_sort_key(path: Path) -> tuple[int, int, int, str]:
+    """Sort mod archive candidates numerically by version suffix rather than lexicographically."""
+    from .mod_resolver import parse_version
 
-        missing.append(f"{mod.name}=={mod.version_str}")
-
-    if missing:
-        raise FileNotFoundError(
-            f"Missing exact mod version(s) in {mdir} required by {header.save_path.name}: "
-            + ", ".join(missing)
-        )
-
-    return resolved
+    stem = path.stem
+    ver_part = stem.rsplit("_", 1)[-1] if "_" in stem else "0.0.0"
+    v = parse_version(ver_part)
+    return (v[0], v[1], v[2], path.name)
 
 
 def resolve_mod_sources(
@@ -337,7 +328,7 @@ def resolve_mod_sources(
                 sources[name] = candidate
                 break
         else:
-            matches = sorted(mdir.glob(f"{name}_*.zip")) if mdir.is_dir() else []
+            matches = sorted(mdir.glob(f"{name}_*.zip"), key=_zip_version_sort_key) if mdir.is_dir() else []
             if matches:
                 sources[name] = matches[-1]
 

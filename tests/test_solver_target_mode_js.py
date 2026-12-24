@@ -1118,3 +1118,104 @@ console.log("GRANTPYSHORT_OK");
     proc = subprocess.run(["node", str(runner)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"GrantPyShort solver test failed:\nSTDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}"
     assert "GRANTPYSHORT_OK" in proc.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is required")
+def test_space_age_scrap_recycling_demand_first_and_science_packs_js(tmp_path: Path) -> None:
+    runner = tmp_path / "test_sa_scrap.mjs"
+    runner.write_text(
+        f"""
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+
+const solverCode = fs.readFileSync({json.dumps(str(SOLVER_CORE_JS))}, "utf8");
+vm.runInThisContext(solverCode, {{ filename: "solver-core.js" }});
+const highsFactory = (await import({json.dumps(HIGHS_JS.as_uri())})).default;
+const highs = await highsFactory({{ locateFile: () => {json.dumps(str(HIGHS_WASM))} }});
+
+const proto = {{
+  items: {{
+    "item:scrap": {{ k: "item", n: "scrap", l: "Scrap" }},
+    "item:holmium-ore": {{ k: "item", n: "holmium-ore", l: "Holmium ore" }},
+    "item:iron-gear-wheel": {{ k: "item", n: "iron-gear-wheel", l: "Iron gear wheel" }},
+    "item:iron-plate": {{ k: "item", n: "iron-plate", l: "Iron plate" }},
+    "item:iron-ore": {{ k: "item", n: "iron-ore", l: "Iron ore" }},
+  }},
+  machines: {{
+    recycler: {{ n: "recycler", et: "furnace", l: "Recycler", sp: 0.5, eu: 180000, cats: ["recycling"] }},
+    "assembling-machine-1": {{ n: "assembling-machine-1", et: "assembling-machine", l: "Assembling machine 1", sp: 0.5, eu: 75000, cats: ["crafting"] }},
+  }},
+  modules: [],
+  beacons: [],
+  recipes: {{
+    "scrap-recycling": {{
+      n: "scrap-recycling", l: "Scrap recycling", pc: "recycling", sg: "recycling", cats: ["recycling"],
+      t: 0.2, ap: 1, pe: 1, h: 0, v: 0, ut: [],
+      in: [["item", "scrap", 1]],
+      out: [["item", "holmium-ore", 0.01, 0.01, 0], ["item", "iron-gear-wheel", 0.2, 0.2, 0]],
+    }},
+    "iron-gear-wheel": {{
+      n: "iron-gear-wheel", l: "Iron gear wheel", pc: "crafting", sg: "intermediate-product", cats: ["crafting"],
+      t: 0.5, ap: 1, pe: 1, h: 0, v: 0, ut: [],
+      in: [["item", "iron-plate", 2]],
+      out: [["item", "iron-gear-wheel", 1, 1, 0]],
+    }},
+    "iron-gear-wheel-recycling": {{
+      n: "iron-gear-wheel-recycling", l: "Iron gear wheel recycling", pc: "recycling", sg: "recycling", cats: ["recycling"],
+      t: 0.03, ap: 0, pe: 1, h: 0, v: 0, ut: [],
+      in: [["item", "iron-gear-wheel", 1]],
+      out: [["item", "iron-plate", 0.5, 0.5, 0]],
+    }},
+    "iron-ore-recycling": {{
+      n: "iron-ore-recycling", l: "Iron ore recycling", pc: "recycling", sg: "recycling", cats: ["recycling"],
+      t: 0.03, ap: 0, pe: 1, h: 0, v: 0, ut: [],
+      in: [["item", "iron-ore", 1]],
+      out: [["item", "iron-ore", 0.25, 0.25, 0]],
+    }},
+  }},
+  technologies: {{}},
+  raw_resources: ["item:scrap", "item:iron-ore"],
+  fuels: [],
+}};
+const saveState = {{
+  researched_techs: [],
+  enabled_recipes: ["scrap-recycling", "iron-gear-wheel", "iron-gear-wheel-recycling", "iron-ore-recycling"],
+  unlocked_machines: ["recycler", "assembling-machine-1"],
+  unlocked_modules: [],
+  unlocked_beacons: [],
+}};
+
+const db = SolverCore.indexGameData(proto, saveState);
+assert.equal(db.recipes.get("scrap-recycling").isPrimaryRawRecycling, true);
+assert.ok(!db.recipes.get("iron-gear-wheel-recycling").isPrimaryRawRecycling);
+assert.ok(!db.recipes.get("iron-ore-recycling").isPrimaryRawRecycling);
+
+// Demand-first target solve for holmium-ore MUST find scrap-recycling!
+const sol = SolverCore.solveChain(db, highs, {{
+  mode: "target",
+  targetKey: "item:holmium-ore",
+  targetRate: 1,
+  techSpec: {{ kind: "current" }},
+}});
+assert.equal(sol.ok, true, `Expected scrap-recycling solve to succeed, got: ${{sol.error}}`);
+assert.ok(sol.nodes.some((n) => n.recipe_name === "scrap-recycling"));
+
+// Space Age science packs are in canonical order & short-name map
+for (const sp of [
+  "metallurgic-science-pack",
+  "agricultural-science-pack",
+  "electromagnetic-science-pack",
+  "cryogenic-science-pack",
+  "promethium-science-pack",
+]) {{
+  assert.ok(SolverCore.SCIENCE_PACK_ORDER.includes(sp), `Missing ${{sp}} in SCIENCE_PACK_ORDER`);
+  assert.ok(SolverCore.SCIENCE_PACK_SHORT[sp], `Missing ${{sp}} in SCIENCE_PACK_SHORT`);
+}}
+console.log("SA_SCRAP_OK");
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(["node", str(runner)], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"Space Age solver test failed:\nSTDERR:\n{proc.stderr}\nSTDOUT:\n{proc.stdout}"
+    assert "SA_SCRAP_OK" in proc.stdout

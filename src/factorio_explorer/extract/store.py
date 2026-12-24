@@ -13,9 +13,10 @@ from typing import Any
 from ..progress import ProgressReporter, resolve_progress
 from .db_builder import DB_SCHEMA_VERSION, build_sqlite_db
 from .factorio_runner import ExtractResult, run_unified_extract
-from .save_header import parse_save_header, resolve_mods
+from .mod_resolver import ModOptions, resolve_mod_plan
+from .save_header import parse_save_header
 
-EXPORTER_SCHEMA_VERSION = "6"
+EXPORTER_SCHEMA_VERSION = "7"
 
 
 def slugify_save(save_path: Path | str) -> str:
@@ -131,6 +132,7 @@ def store_matches_save(
     pad_chunks: int = 2,
     include_trees: bool = True,
     force_name: str = "player",
+    mod_options: ModOptions | None = None,
 ) -> bool:
     """Return True iff the unified store already holds fresh raw + SQLite + world exports for `save_path`."""
     save_fp = Path(save_path).resolve()
@@ -147,6 +149,11 @@ def store_matches_save(
     except Exception:
         return False
 
+    eff_opts = mod_options or ModOptions(compat="auto")
+    default_hash = ModOptions(compat="auto").options_hash
+    stored_compat = meta.get("mod_compat", "auto")
+    stored_opts_hash = meta.get("mod_options_hash", default_hash)
+
     if not (
         meta.get("save_path") == str(save_fp)
         and meta.get("save_size") == st.st_size
@@ -157,6 +164,8 @@ def store_matches_save(
         and meta.get("pad_chunks") == int(pad_chunks)
         and meta.get("include_trees") == bool(include_trees)
         and meta.get("force_name") == force_name
+        and stored_compat == eff_opts.compat
+        and stored_opts_hash == eff_opts.options_hash
     ):
         return False
 
@@ -179,6 +188,7 @@ def ensure_extracted(
     force_protos: bool = False,
     reuse_raw_dir: Path | str | None = None,
     reuse_raw_only: bool = False,
+    mod_options: ModOptions | None = None,
     progress: ProgressReporter | None = None,
 ) -> tuple[bool, dict[str, Any]]:
     """Ensure `store` contains fresh raw dumps, world NDJSON, and `game_data.sqlite` for `save_path`.
@@ -190,6 +200,7 @@ def ensure_extracted(
     save_fp = Path(save_path).resolve()
     factorio_fp = Path(factorio_dir).resolve()
     mods_fp = Path(mods_dir).resolve() if mods_dir is not None else (factorio_fp / "mods")
+    eff_opts = mod_options or ModOptions(compat="auto")
 
     if (
         not force_extract
@@ -202,6 +213,7 @@ def ensure_extracted(
             pad_chunks=pad_chunks,
             include_trees=include_trees,
             force_name=force_name,
+            mod_options=eff_opts,
         )
     ):
         meta = read_store_meta(store)
@@ -210,7 +222,12 @@ def ensure_extracted(
 
     if reuse_raw_only:
         header = parse_save_header(save_fp)
-        resolved_mods = resolve_mods(header, factorio_fp, mods_dir=mods_fp)
+        plan = resolve_mod_plan(header, factorio_fp, mods_dir=mods_fp, options=eff_opts)
+        resolved_mods = plan.resolved_mods
+        mods_hash = plan.mods_hash
+        mods_fingerprint = plan.mods_fingerprint
+        target_factorio_version = plan.target_factorio_version
+        migration_report = plan.to_migration_report()
         data_raw_path = store.data_raw_path
         save_state_path = store.save_state_path
         locale_dir = store.locale_dir if store.locale_dir.is_dir() else None
@@ -228,10 +245,15 @@ def ensure_extracted(
             dump_icons=dump_icons,
             force_protos=force_protos,
             reuse_raw_dir=reuse_raw_dir,
+            mod_options=eff_opts,
             progress=progress,
         )
         header = res.header
         resolved_mods = res.resolved_mods
+        mods_hash = res.mods_hash or header.mods_hash
+        mods_fingerprint = res.mods_fingerprint or header.mods_fingerprint
+        target_factorio_version = res.target_factorio_version
+        migration_report = res.migration_report
         data_raw_path = res.data_raw_path
         save_state_path = res.save_state_path
         locale_dir = res.locale_dir
@@ -248,6 +270,8 @@ def ensure_extracted(
             icons_dir=icons_dir,
             db_path=store.db_path,
             force_name=force_name,
+            migration_report=migration_report,
+            target_factorio_version=target_factorio_version,
         )
         prog.step_done("extract.sqlite", detail=store.db_path.name, status="done")
     except Exception as exc:
@@ -264,8 +288,12 @@ def ensure_extracted(
         "save_size": st.st_size,
         "save_mtime_ns": st.st_mtime_ns,
         "map_version": header.map_version_str,
-        "mods_hash": header.mods_hash,
-        "mods_fingerprint": header.mods_fingerprint,
+        "target_factorio_version": target_factorio_version,
+        "mods_hash": mods_hash,
+        "mods_fingerprint": mods_fingerprint,
+        "mod_compat": eff_opts.compat,
+        "mod_options_hash": eff_opts.options_hash,
+        "migration_report": migration_report,
         "factorio_dir": str(factorio_fp),
         "mods_dir": str(mods_fp),
         "force_name": force_name,

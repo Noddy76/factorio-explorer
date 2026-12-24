@@ -1312,7 +1312,7 @@ local function export_surface(surface, space_meta)
           rec.amt = ent.amount
           local gv = safe_get(function() return ent.graphics_variation end, nil)
           if gv and gv > 1 then rec.gv = gv - 1 end
-        elseif etype == "tree" then
+        elseif etype == "tree" or etype == "plant" then
           local gv = safe_get(function() return ent.graphics_variation end, nil)
           if gv and gv > 1 then rec.gv = gv - 1 end
           local tc = safe_get(function() return ent.tree_color_index end, nil)
@@ -1336,7 +1336,7 @@ local function export_surface(surface, space_meta)
           end
         elseif etype == "tile-ghost" then
           -- Already captured gn/gt above
-        elseif eff_type ~= "tree" and eff_type ~= "cliff" and eff_type ~= "simple-entity" then
+        elseif eff_type ~= "tree" and eff_type ~= "plant" and eff_type ~= "cliff" and eff_type ~= "simple-entity" then
           -- Status (real entities only)
           if not is_ghost then
             local st_id = safe_get(function() return ent.status end, nil)

@@ -63,6 +63,8 @@ const HIT_PRIORITY = {
   "curved-rail-a": 30,
   "curved-rail-b": 30,
   "half-diagonal-rail": 30,
+  "legacy-straight-rail": 30,
+  "legacy-curved-rail": 30,
   "elevated-straight-rail": 58,
   "elevated-curved-rail-a": 58,
   "elevated-curved-rail-b": 58,
