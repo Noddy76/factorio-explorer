@@ -15,6 +15,9 @@ from pathlib import Path
 
 from PIL import Image
 
+from factorio_explorer.extract.db_builder import DB_SCHEMA_VERSION
+from factorio_explorer.extract.store import EXPORTER_SCHEMA_VERSION
+
 
 def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, check=False)
@@ -104,7 +107,7 @@ def _create_synthetic_fixture(work_dir: Path) -> tuple[Path, Path, Path]:
     (raw_dir / "world" / "s1_entities.jsonl").write_text("", encoding="utf-8")
     (raw_dir / "world" / "s1_wires.jsonl").write_text("", encoding="utf-8")
 
-    # Build minimal valid SQLite schema matching DB_SCHEMA_VERSION = "6"
+    # Build minimal valid SQLite schema matching current DB_SCHEMA_VERSION
     db_fp = store_dir / "game_data.sqlite"
     st = save_fp.stat()
     conn = sqlite3.connect(db_fp)
@@ -140,7 +143,7 @@ def _create_synthetic_fixture(work_dir: Path) -> tuple[Path, Path, Path]:
         conn.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?)",
             [
-                ("db_schema_version", "6"),
+                ("db_schema_version", DB_SCHEMA_VERSION),
                 ("save_filename", save_fp.name),
                 ("save_path", str(save_fp.resolve())),
                 ("save_size", str(st.st_size)),
@@ -175,8 +178,8 @@ def _create_synthetic_fixture(work_dir: Path) -> tuple[Path, Path, Path]:
     (store_dir / "store.json").write_text(
         json.dumps(
             {
-                "exporter_schema_version": "5",
-                "db_schema_version": "6",
+                "exporter_schema_version": EXPORTER_SCHEMA_VERSION,
+                "db_schema_version": DB_SCHEMA_VERSION,
                 "save_filename": save_fp.name,
                 "save_path": str(save_fp.resolve()),
                 "save_size": st.st_size,
