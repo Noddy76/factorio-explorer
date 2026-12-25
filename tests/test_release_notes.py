@@ -49,6 +49,26 @@ def test_parse_repo_changelog_covers_all_released_tags() -> None:
     assert "**Full Changelog**: https://github.com/Noddy76/factorio-explorer/commits/v0.1.0" in notes_v1
 
 
+def test_changelog_previous_tag_fallback_without_git_tags(tmp_path: Path) -> None:
+    """Shallow CI clones without git tags still compute compare links from CHANGELOG.md headings."""
+    mod = _load_module()
+    changelog = REPO_ROOT / "CHANGELOG.md"
+    notes_v3 = mod.extract_release_notes(
+        "v0.3.0",
+        changelog_path=changelog,
+        repo_dir=tmp_path,
+        repo_slug="Noddy76/factorio-explorer",
+    )
+    assert "**Full Changelog**: https://github.com/Noddy76/factorio-explorer/compare/v0.2.0...v0.3.0" in notes_v3
+    notes_v1 = mod.extract_release_notes(
+        "v0.1.0",
+        changelog_path=changelog,
+        repo_dir=tmp_path,
+        repo_slug="Noddy76/factorio-explorer",
+    )
+    assert "**Full Changelog**: https://github.com/Noddy76/factorio-explorer/commits/v0.1.0" in notes_v1
+
+
 def test_parse_changelog_heading_variants() -> None:
     mod = _load_module()
     sample = """# Changelog

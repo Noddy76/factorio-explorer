@@ -58,16 +58,35 @@ def _git(args: list[str], cwd: Path) -> str | None:
     return proc.stdout
 
 
-def find_previous_tag(tag: str, repo_dir: Path) -> str | None:
-    """Return the version-sorted git tag immediately preceding `tag` (if any)."""
+def _semver_key(tag: str) -> tuple[int, int, int, str]:
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(.*)$", tag.strip())
+    if not m:
+        return (0, 0, 0, tag)
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4))
+
+
+def find_previous_tag(
+    tag: str,
+    repo_dir: Path,
+    *,
+    changelog_tags: list[str] | None = None,
+) -> str | None:
+    """Return the version-sorted tag immediately preceding `tag` from git tags or CHANGELOG.md."""
     raw = _git(["tag", "--sort=v:refname"], cwd=repo_dir)
-    if not raw:
-        return None
-    tags = [t.strip() for t in raw.splitlines() if t.strip()]
-    if tag in tags:
-        idx = tags.index(tag)
-        return tags[idx - 1] if idx > 0 else None
-    return tags[-1] if tags else None
+    tags = [t.strip() for t in (raw or "").splitlines() if t.strip()]
+    if tags:
+        if tag in tags:
+            idx = tags.index(tag)
+            return tags[idx - 1] if idx > 0 else None
+        return tags[-1]
+    if changelog_tags:
+        ordered = sorted(set(changelog_tags), key=_semver_key)
+        if tag in ordered:
+            idx = ordered.index(tag)
+            return ordered[idx - 1] if idx > 0 else None
+        earlier = [t for t in ordered if _semver_key(t) < _semver_key(tag)]
+        return earlier[-1] if earlier else None
+    return None
 
 
 def build_git_log_fallback(tag: str, prev_tag: str | None, repo_dir: Path) -> str:
@@ -104,11 +123,12 @@ def extract_release_notes(
     cl_path = changelog_path if changelog_path is not None else (root / "CHANGELOG.md")
 
     body = ""
+    sections: dict[str, str] = {}
     if cl_path.is_file():
         sections = parse_changelog_sections(cl_path.read_text(encoding="utf-8"))
         body = sections.get(norm_tag, "")
 
-    prev_tag = find_previous_tag(norm_tag, root)
+    prev_tag = find_previous_tag(norm_tag, root, changelog_tags=list(sections.keys()))
     if not body:
         body = build_git_log_fallback(norm_tag, prev_tag, root)
 
