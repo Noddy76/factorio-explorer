@@ -101,6 +101,18 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract release notes
+        run: |
+          python3 packaging/extract_release_notes.py \
+            --tag "${GITHUB_REF_NAME}" \
+            --changelog CHANGELOG.md \
+            --repo "${{ github.repository }}" \
+            --output release-notes.md
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -114,5 +126,6 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
           files: artifacts/*
